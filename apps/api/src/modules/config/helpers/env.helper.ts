@@ -2,10 +2,7 @@ import { z } from 'zod';
 
 import { ChatProviderEnum, EmbeddingProviderEnum, NodeEnvEnum, ReasoningEffortEnum } from '@manuals/shared';
 
-/**
- * pgvector HNSW indexes the `vector` type only up to this many dimensions
- */
-export const PGVECTOR_HNSW_MAX_DIMS = 2000;
+import { PGVECTOR_HNSW_MAX_DIMS } from '../../../constants';
 
 /**
  * Wraps a schema so that a blank value from a `.env` file (`KEY=`) counts as "not set"
@@ -51,6 +48,12 @@ const baseEnvSchema = z.object({
     .min(1)
     .max(PGVECTOR_HNSW_MAX_DIMS, `must be ≤ ${PGVECTOR_HNSW_MAX_DIMS} (pgvector HNSW limit): use Matryoshka truncation or halfvec`),
   EMBEDDING_QUERY_INSTRUCTION: optional(z.string()),
+  EMBEDDING_BATCH_SIZE: z.coerce.number().int().min(1).max(256).default(16),
+
+  CHUNK_MAX_TOKENS: z.coerce.number().int().min(100).max(4000).default(800),
+  CHUNK_OVERLAP_TOKENS: z.coerce.number().int().min(0).max(1000).default(100),
+  CHUNK_SECTION_MIN_TOKENS: z.coerce.number().int().min(0).max(4000).default(200),
+  CHUNK_MIN_TOKENS: z.coerce.number().int().min(0).max(1000).default(32),
 
   CHAT_PROVIDERS: chatProviderChain,
   CHAT_REASONING_EFFORT: z.enum(ReasoningEffortEnum).default(ReasoningEffortEnum.NONE),

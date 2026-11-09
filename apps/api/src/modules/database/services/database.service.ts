@@ -1,6 +1,6 @@
 import { Injectable, Logger, OnApplicationShutdown } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { ClientBase, Pool, QueryResult, QueryResultRow } from 'pg';
+import { ClientBase, Pool, PoolClient, QueryResult, QueryResultRow } from 'pg';
 import { registerTypes } from 'pgvector/pg';
 
 import { EnvType } from '../../config/helpers/env.helper';
@@ -63,6 +63,36 @@ export class DatabaseService implements OnApplicationShutdown {
   }
 
   /**
+   * Runs the work on one dedicated connection inside BEGIN / COMMIT; any error rolls back and is rethrown
+   *
+   * @param {(client: PoolClient) => Promise<T>} work
+   *
+   * @template T
+   *
+   * @throws {Error} The error of the work, after the rollback
+   *
+   * @returns {Promise<T>}
+   */
+  async transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
+    const client = await this.pool.connect();
+
+    try {
+      await client.query('BEGIN');
+
+      const result = await work(client);
+
+      await client.query('COMMIT');
+
+      return result;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  /**
    * Closes every pooled connection
    *
    * @returns {Promise<void>}
@@ -72,7 +102,7 @@ export class DatabaseService implements OnApplicationShutdown {
   }
 
   /**
-   * Teaches a connection to parse and serialise `vector`. Tolerant on purpose: before the migrations
+   * Teaches a connection to parse and serialize `vector`. Tolerant on purpose: before the migrations
    * the extension does not exist, and the API still starts so that the health check can say what is missing
    *
    * @param {ClientBase} client

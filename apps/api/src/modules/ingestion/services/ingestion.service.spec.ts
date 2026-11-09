@@ -1,0 +1,250 @@
+import { createMock } from '@golevelup/ts-jest';
+import { Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Test, TestingModule } from '@nestjs/testing';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
+import { ChunkTypeEnum, IngestOutcomeEnum } from '@manuals/shared';
+
+import { EMBEDDING_PROVIDER } from '../../../constants';
+import { sha256 } from '../../../helpers/hash.helper';
+import { LanguageDetectorService } from '../../language/services/language-detector.service';
+import { IEmbeddingProvider } from '../../providers/interfaces/embedding-provider.interface';
+import { IDocumentReplacement } from '../interfaces/document-storage.interface';
+import { DocumentRepository } from '../repositories/document.repository';
+import { EmbeddingModelRepository } from '../repositories/embedding-model.repository';
+import { IngestionService } from './ingestion.service';
+import { MarkdownParserService } from './markdown-parser.service';
+import { PDFParserService } from './p-d-f-parser.service';
+
+const REPOSITORY_ROOT = path.resolve(__dirname, '../../../../../..');
+const OVEN = path.join(REPOSITORY_ROOT, 'fixtures/manuals/oven-fictio-ko60.md');
+const OVEN_CHUNKS = 7;
+const WORKSPACE_ID = '00000000-0000-0000-0000-000000000001';
+const MODEL_ID = 1;
+
+const config: Record<string, unknown> = {
+  CHUNK_MAX_TOKENS: 800,
+  CHUNK_OVERLAP_TOKENS: 100,
+  CHUNK_SECTION_MIN_TOKENS: 200,
+  CHUNK_MIN_TOKENS: 32
+};
+
+describe('IngestionService (unit)', () => {
+  let moduleFixture: TestingModule;
+  let ingestionService: IngestionService;
+  let markdownParserService: MarkdownParserService;
+  let documentRepository: DocumentRepository;
+  let embeddingModelRepository: EmbeddingModelRepository;
+  let embeddingProvider: IEmbeddingProvider;
+  let embedSpy: jest.SpiedFunction<IEmbeddingProvider['embedDocuments']>;
+  let replaceSpy: jest.SpiedFunction<DocumentRepository['replace']>;
+
+  const ingest = (overrides: Partial<Parameters<IngestionService['ingest']>[0]> = {}) =>
+    ingestionService.ingest({ filePath: OVEN, workspaceId: WORKSPACE_ID, ...overrides });
+
+  const lastReplacement = (): IDocumentReplacement => replaceSpy.mock.calls.at(-1)?.[0] as IDocumentReplacement;
+
+  beforeEach(async () => {
+    const configService = createMock<ConfigService>();
+    const languageDetectorService = createMock<LanguageDetectorService>();
+
+    documentRepository = createMock<DocumentRepository>();
+    embeddingModelRepository = createMock<EmbeddingModelRepository>();
+    embeddingProvider = createMock<IEmbeddingProvider>({ provider: 'ollama', model: 'qwen3-embedding:8b', dims: 3 });
+
+    jest.spyOn(configService, 'get').mockImplementation((key: string) => config[key]);
+    jest.spyOn(languageDetectorService, 'detect').mockReturnValue('ru');
+    jest.spyOn(embeddingModelRepository, 'ensureModel').mockResolvedValue(MODEL_ID);
+    jest.spyOn(documentRepository, 'findDuplicate').mockResolvedValue(null);
+    jest.spyOn(documentRepository, 'findState').mockResolvedValue(null);
+    jest.spyOn(documentRepository, 'readEmbeddingCache').mockResolvedValue(new Map());
+    replaceSpy = jest.spyOn(documentRepository, 'replace').mockResolvedValue('document-id');
+    embedSpy = jest
+      .spyOn(embeddingProvider, 'embedDocuments')
+      .mockImplementation(texts => Promise.resolve(texts.map((_, index) => [index, 0, 0])));
+    jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+
+    moduleFixture = await Test.createTestingModule({
+      providers: [
+        IngestionService,
+        MarkdownParserService,
+        { provide: PDFParserService, useValue: createMock<PDFParserService>() },
+        { provide: LanguageDetectorService, useValue: languageDetectorService },
+        { provide: DocumentRepository, useValue: documentRepository },
+        { provide: EmbeddingModelRepository, useValue: embeddingModelRepository },
+        { provide: EMBEDDING_PROVIDER, useValue: embeddingProvider },
+        { provide: ConfigService, useValue: configService }
+      ]
+    }).compile();
+
+    ingestionService = moduleFixture.get<IngestionService>(IngestionService);
+    markdownParserService = moduleFixture.get<MarkdownParserService>(MarkdownParserService);
+  });
+
+  afterEach(async () => {
+    jest.restoreAllMocks();
+    await moduleFixture.close();
+  });
+
+  it('should be defined', () => {
+    expect(ingestionService).toBeDefined();
+  });
+
+  describe('dry run', () => {
+    it('chunks the file without touching the database or the model', async () => {
+      const report = await ingest({ dryRun: true });
+
+      expect(report).toMatchObject({
+        sourceFile: 'oven-fictio-ko60.md',
+        outcome: IngestOutcomeEnum.DRY_RUN,
+        chunks: OVEN_CHUNKS,
+        tableChunks: 3,
+        languages: ['ru']
+      });
+      expect(report.drafts).toHaveLength(OVEN_CHUNKS);
+      expect(embeddingModelRepository.ensureModel).not.toHaveBeenCalled();
+      expect(embedSpy).not.toHaveBeenCalled();
+      expect(replaceSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('skipping', () => {
+    it('reports a duplicate without parsing when another file has the same content', async () => {
+      const parseSpy = jest.spyOn(markdownParserService, 'parse');
+
+      jest.spyOn(documentRepository, 'findDuplicate').mockResolvedValue({ source_file: 'oven-copy.md' });
+
+      const report = await ingest();
+
+      expect(report).toMatchObject({ outcome: IngestOutcomeEnum.DUPLICATE, note: 'same content as oven-copy.md' });
+      expect(parseSpy).not.toHaveBeenCalled();
+      expect(replaceSpy).not.toHaveBeenCalled();
+    });
+
+    it('reports an unchanged file whose chunks are all embedded by the active model', async () => {
+      jest.spyOn(documentRepository, 'findState').mockResolvedValue({
+        id: 'document-id',
+        file_hash: sha256(readFileSync(OVEN)),
+        chunk_count: OVEN_CHUNKS,
+        embedded_count: OVEN_CHUNKS
+      });
+
+      const report = await ingest();
+
+      expect(report.outcome).toBe(IngestOutcomeEnum.UNCHANGED);
+      expect(embedSpy).not.toHaveBeenCalled();
+    });
+
+    it('re-ingests the same file when the active model has not embedded every chunk', async () => {
+      jest
+        .spyOn(documentRepository, 'findState')
+        .mockResolvedValue({ id: 'document-id', file_hash: sha256(readFileSync(OVEN)), chunk_count: OVEN_CHUNKS, embedded_count: 0 });
+
+      await expect(ingest()).resolves.toMatchObject({ outcome: IngestOutcomeEnum.INGESTED });
+    });
+
+    it('re-embeds everything with force, ignoring the stored state and the cache', async () => {
+      jest.spyOn(documentRepository, 'findState').mockResolvedValue({
+        id: 'document-id',
+        file_hash: sha256(readFileSync(OVEN)),
+        chunk_count: OVEN_CHUNKS,
+        embedded_count: OVEN_CHUNKS
+      });
+
+      const report = await ingest({ force: true });
+
+      expect(report).toMatchObject({ outcome: IngestOutcomeEnum.INGESTED, embedded: OVEN_CHUNKS, reused: 0 });
+      expect(documentRepository.readEmbeddingCache).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('ingestion', () => {
+    it('embeds every chunk with a context header and replaces the stored document', async () => {
+      const report = await ingest();
+      const inputs = embedSpy.mock.calls[0]?.[0] ?? [];
+      const replacement = lastReplacement();
+
+      expect(report).toMatchObject({ outcome: IngestOutcomeEnum.INGESTED, chunks: OVEN_CHUNKS, embedded: OVEN_CHUNKS, reused: 0 });
+      expect(inputs).toHaveLength(OVEN_CHUNKS);
+      expect(inputs.every(input => input.startsWith('Document: Духовой шкаф Fictio KO-60 (oven)\nSection: '))).toBe(true);
+      expect(replacement).toMatchObject({
+        workspaceId: WORKSPACE_ID,
+        sourceFile: 'oven-fictio-ko60.md',
+        title: 'Духовой шкаф Fictio KO-60',
+        category: 'oven',
+        languages: ['ru'],
+        fileHash: sha256(readFileSync(OVEN)),
+        pageCount: null,
+        modelId: MODEL_ID
+      });
+      expect(replacement.chunks.map(chunk => chunk.contentHash)).toEqual(inputs.map(input => sha256(input)));
+      expect(replacement.chunks.find(chunk => chunk.section === '6. Коды ошибок')?.type).toBe(ChunkTypeEnum.TABLE);
+    });
+
+    it('reuses stored embeddings of unchanged chunks and embeds only the rest', async () => {
+      await ingest();
+
+      const firstInput = embedSpy.mock.calls[0]?.[0][0] as string;
+      const cachedVector = [9, 9, 9];
+
+      jest.spyOn(documentRepository, 'readEmbeddingCache').mockResolvedValue(new Map([[sha256(firstInput), cachedVector]]));
+
+      const report = await ingest();
+
+      expect(report).toMatchObject({ embedded: OVEN_CHUNKS - 1, reused: 1 });
+      expect(embedSpy.mock.calls[1]?.[0]).not.toContain(firstInput);
+      expect(lastReplacement().chunks[0]?.embedding).toEqual(cachedVector);
+    });
+
+    it('gives a whole section one language, so a misdetected short heading does not split it', async () => {
+      const languageDetectorService = moduleFixture.get<LanguageDetectorService>(LanguageDetectorService);
+
+      jest.spyOn(languageDetectorService, 'detect').mockImplementation(text => (text === '6. Коды ошибок' ? 'bg' : 'ru'));
+
+      const report = await ingest({ dryRun: true });
+
+      expect(report.languages).toEqual(['ru']);
+      expect(report.drafts?.find(draft => draft.section === '6. Коды ошибок')?.content.startsWith('6. Коды ошибок')).toBe(true);
+    });
+
+    it('lets the request override the category of the frontmatter', async () => {
+      await ingest({ category: 'stove', title: 'Kitchen stove' });
+
+      expect(lastReplacement()).toMatchObject({ category: 'stove', title: 'Kitchen stove' });
+    });
+  });
+
+  describe('failures', () => {
+    it.each([
+      ['a missing file', path.join(REPOSITORY_ROOT, 'fixtures/manuals/missing.md'), /ENOENT/],
+      ['an unsupported file type', path.join(REPOSITORY_ROOT, 'package.json'), /unsupported file type/],
+      ['a file without a category', path.join(REPOSITORY_ROOT, 'fixtures/README.md'), /category is unknown/]
+    ])('reports %s as FAILED instead of throwing', async (_case, filePath, note) => {
+      const report = await ingest({ filePath });
+
+      expect(report.outcome).toBe(IngestOutcomeEnum.FAILED);
+      expect(report.note).toMatch(note);
+      expect(replaceSpy).not.toHaveBeenCalled();
+    });
+
+    it('fails when the language filter leaves nothing to index', async () => {
+      const report = await ingest({ languages: ['de'] });
+
+      expect(report.outcome).toBe(IngestOutcomeEnum.FAILED);
+      expect(report.note).toMatch(/no text to index/);
+    });
+
+    it('fails without storing anything when the embedding model is unavailable', async () => {
+      embedSpy.mockRejectedValue(new Error('connect ECONNREFUSED 127.0.0.1:11434'));
+
+      const report = await ingest();
+
+      expect(report.outcome).toBe(IngestOutcomeEnum.FAILED);
+      expect(report.note).toMatch(/ECONNREFUSED/);
+      expect(replaceSpy).not.toHaveBeenCalled();
+    });
+  });
+});

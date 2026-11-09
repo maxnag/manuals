@@ -112,3 +112,43 @@ export enum NodeEnvEnum {
   TEST = 'test',
   PRODUCTION = 'production'
 }
+
+/**
+ * Source formats the ingestion pipeline can parse
+ */
+export enum DocumentFormatEnum {
+  PDF = 'pdf',
+  MARKDOWN = 'markdown'
+}
+
+/**
+ * Structural kind of a text block before chunking
+ */
+export enum TextBlockTypeEnum {
+  HEADING = 'heading',
+  PARAGRAPH = 'paragraph',
+  /**
+   * Rows of a table, e.g. error codes; kept atomic by the chunker
+   */
+  TABLE = 'table'
+}
+
+/**
+ * What ingestion did with one file
+ */
+export enum IngestOutcomeEnum {
+  INGESTED = 'ingested',
+  /**
+   * Same file content and every chunk already embedded by the active model
+   */
+  UNCHANGED = 'unchanged',
+  /**
+   * Another file of the workspace has identical content
+   */
+  DUPLICATE = 'duplicate',
+  /**
+   * Parsed and chunked without embeddings or database writes
+   */
+  DRY_RUN = 'dry_run',
+  FAILED = 'failed'
+}

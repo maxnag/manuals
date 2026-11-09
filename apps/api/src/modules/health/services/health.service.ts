@@ -11,6 +11,7 @@ import {
   IHealthResponse
 } from '@manuals/shared';
 
+import { HEALTH_ITERATIVE_SCAN_SINCE, HEALTH_OLLAMA_TIMEOUT_MS, HEALTH_REQUIRED_REDIS_EVICTION_POLICY } from '../../../constants';
 import { EnvType } from '../../config/helpers/env.helper';
 import { RedisService } from '../../redis/services/redis.service';
 import { HealthRepository } from '../repositories/health.repository';
@@ -26,21 +27,6 @@ type CheckOutcomeType = Omit<IHealthCheckResult, 'latency_ms'>;
 interface IOllamaModelsResponse {
   readonly data?: readonly { readonly id: string }[];
 }
-
-/**
- * pgvector from this version supports `hnsw.iterative_scan`: filtered HNSW search without lost results
- */
-const ITERATIVE_SCAN_SINCE: readonly [number, number] = [0, 8];
-
-/**
- * Redis eviction policy BullMQ requires; any other policy may silently drop queued jobs
- */
-const REQUIRED_REDIS_EVICTION_POLICY = 'noeviction';
-
-/**
- * Timeout of the Ollama model list request
- */
-const OLLAMA_TIMEOUT_MS = 3_000;
 
 /**
  * Health service
@@ -99,7 +85,7 @@ export class HealthService {
       status: HealthCheckStatusEnum.UP,
       details: {
         pgvector_version,
-        iterative_scan: this.versionAtLeast(pgvector_version, ITERATIVE_SCAN_SINCE),
+        iterative_scan: this.versionAtLeast(pgvector_version, HEALTH_ITERATIVE_SCAN_SINCE),
         migrations_applied
       }
     };
@@ -115,10 +101,10 @@ export class HealthService {
 
     const policy = await this.readEvictionPolicy();
 
-    if (policy !== undefined && policy !== REQUIRED_REDIS_EVICTION_POLICY) {
+    if (policy !== undefined && policy !== HEALTH_REQUIRED_REDIS_EVICTION_POLICY) {
       return {
         status: HealthCheckStatusEnum.DOWN,
-        error: `maxmemory-policy is "${policy}", BullMQ requires "${REQUIRED_REDIS_EVICTION_POLICY}"`,
+        error: `maxmemory-policy is "${policy}", BullMQ requires "${HEALTH_REQUIRED_REDIS_EVICTION_POLICY}"`,
         details: { maxmemory_policy: policy }
       };
     }
@@ -140,7 +126,7 @@ export class HealthService {
 
     const baseURL = this.configService.get('OLLAMA_BASE_URL', { infer: true });
     const modelsURL = new URL('models', baseURL.endsWith('/') ? baseURL : `${baseURL}/`);
-    const response = await fetch(modelsURL, { signal: AbortSignal.timeout(OLLAMA_TIMEOUT_MS) });
+    const response = await fetch(modelsURL, { signal: AbortSignal.timeout(HEALTH_OLLAMA_TIMEOUT_MS) });
 
     if (!response.ok) {
       throw new Error(`GET ${modelsURL.href} returned HTTP ${response.status}`);

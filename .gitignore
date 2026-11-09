@@ -149,6 +149,8 @@ vite.config.ts.timestamp-*
 .turbo
 
 # --- Project ---
+# Test coverage reports (pnpm test:coverage)
+/coverage/
 # User-uploaded manuals (private, never committed)
 storage/
 # Local eval runs

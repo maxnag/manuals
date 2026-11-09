@@ -1,0 +1,185 @@
+import { createMock } from '@golevelup/ts-jest';
+import { ConfigService } from '@nestjs/config';
+import { Test, TestingModule } from '@nestjs/testing';
+
+import { ChunkTypeEnum } from '@manuals/shared';
+
+import { DEFAULT_WORKSPACE_ID } from '../src/constants';
+import { DatabaseService } from '../src/modules/database/services/database.service';
+import { IDocumentReplacement, IStoredChunk } from '../src/modules/ingestion/interfaces/document-storage.interface';
+import { DocumentRepository } from '../src/modules/ingestion/repositories/document.repository';
+import { EmbeddingModelRepository } from '../src/modules/ingestion/repositories/embedding-model.repository';
+
+const DATABASE_URL_TEST = process.env.DATABASE_URL_TEST ?? 'postgres://rag:rag@localhost:5432/rag_test';
+const OTHER_WORKSPACE_ID = '00000000-0000-0000-0000-0000000000e2';
+
+const chunk = (index: number, overrides: Partial<IStoredChunk> = {}): IStoredChunk => ({
+  index,
+  content: `Chunk ${index}`,
+  language: 'en',
+  section: '1. Safety',
+  pageFrom: null,
+  pageTo: null,
+  type: ChunkTypeEnum.TEXT,
+  tokenCount: 2,
+  contentHash: `hash-${index}`,
+  embedding: [index, 1, 0],
+  ...overrides
+});
+
+describe('Ingestion repositories (e2e, rag_test)', () => {
+  let moduleFixture: TestingModule;
+  let databaseService: DatabaseService;
+  let documentRepository: DocumentRepository;
+  let embeddingModelRepository: EmbeddingModelRepository;
+  let modelId: number;
+
+  const replacement = (overrides: Partial<IDocumentReplacement> = {}): IDocumentReplacement => ({
+    workspaceId: DEFAULT_WORKSPACE_ID,
+    sourceFile: 'oven.md',
+    title: 'Oven',
+    category: 'oven',
+    languages: ['en'],
+    fileHash: 'file-hash-1',
+    pageCount: null,
+    modelId,
+    chunks: [chunk(0), chunk(1)],
+    ...overrides
+  });
+
+  const documentCount = async (): Promise<number> =>
+    (await databaseService.query<{ count: number }>('SELECT count(*)::int AS count FROM documents')).rows[0]?.count ?? 0;
+
+  beforeAll(async () => {
+    if (!new URL(DATABASE_URL_TEST).pathname.endsWith('_test')) {
+      throw new Error(`Refusing to run e2e tests against ${DATABASE_URL_TEST}: they wipe tables; use a *_test database`);
+    }
+
+    const configService = createMock<ConfigService>();
+
+    jest.spyOn(configService, 'get').mockImplementation((key: string) => (key === 'DATABASE_URL' ? DATABASE_URL_TEST : undefined));
+
+    moduleFixture = await Test.createTestingModule({
+      providers: [DatabaseService, DocumentRepository, EmbeddingModelRepository, { provide: ConfigService, useValue: configService }]
+    }).compile();
+
+    databaseService = moduleFixture.get(DatabaseService);
+    documentRepository = moduleFixture.get(DocumentRepository);
+    embeddingModelRepository = moduleFixture.get(EmbeddingModelRepository);
+  });
+
+  beforeEach(async () => {
+    const { rows } = await databaseService.query<{ indexname: string }>(
+      `SELECT indexname FROM pg_indexes WHERE tablename = 'chunk_embeddings' AND indexname LIKE 'chunk_embeddings_model_%_hnsw_idx'`
+    );
+
+    for (const { indexname } of rows) {
+      await databaseService.query(`DROP INDEX ${indexname}`);
+    }
+
+    await databaseService.query('TRUNCATE documents, embedding_models RESTART IDENTITY CASCADE');
+    await databaseService.query('INSERT INTO workspaces (id) VALUES ($1) ON CONFLICT (id) DO NOTHING', [OTHER_WORKSPACE_ID]);
+    modelId = await embeddingModelRepository.ensureModel('test', 'tiny', 3);
+  });
+
+  afterAll(async () => {
+    await moduleFixture.close();
+  });
+
+  describe('EmbeddingModelRepository', () => {
+    it('registers a model once and returns the same id for the same provider, model and dims', async () => {
+      await expect(embeddingModelRepository.ensureModel('test', 'tiny', 3)).resolves.toBe(modelId);
+      await expect(embeddingModelRepository.ensureModel('test', 'tiny', 4)).resolves.not.toBe(modelId);
+    });
+
+    it('creates a partial expression HNSW index for the model', async () => {
+      const { rows } = await databaseService.query<{ indexdef: string }>('SELECT indexdef FROM pg_indexes WHERE indexname = $1', [
+        `chunk_embeddings_model_${modelId}_hnsw_idx`
+      ]);
+
+      expect(rows[0]?.indexdef).toMatch(/USING hnsw \(\(\(embedding\)::vector\(3\)\) vector_cosine_ops\) WHERE \(model_id = 1\)/);
+    });
+
+    it('rejects dimensions above the pgvector HNSW limit', async () => {
+      await expect(embeddingModelRepository.ensureModel('test', 'huge', 4096)).rejects.toThrow(/embedding_models_dims_check/);
+    });
+  });
+
+  describe('DocumentRepository', () => {
+    it('stores a document with its chunks and embeddings', async () => {
+      await documentRepository.replace(replacement());
+
+      await expect(documentRepository.findState(DEFAULT_WORKSPACE_ID, 'oven.md', modelId)).resolves.toMatchObject({
+        file_hash: 'file-hash-1',
+        chunk_count: 2,
+        embedded_count: 2
+      });
+      await expect(documentRepository.readEmbeddingCache(DEFAULT_WORKSPACE_ID, 'oven.md', modelId)).resolves.toEqual(
+        new Map([
+          ['hash-0', [0, 1, 0]],
+          ['hash-1', [1, 1, 0]]
+        ])
+      );
+    });
+
+    it('replaces the previous version of the same file instead of adding a second one', async () => {
+      await documentRepository.replace(replacement());
+      await documentRepository.replace(replacement({ fileHash: 'file-hash-2', chunks: [chunk(0, { contentHash: 'hash-new' })] }));
+
+      expect(await documentCount()).toBe(1);
+      await expect(documentRepository.findState(DEFAULT_WORKSPACE_ID, 'oven.md', modelId)).resolves.toMatchObject({
+        file_hash: 'file-hash-2',
+        chunk_count: 1
+      });
+    });
+
+    it('counts only the embeddings of the requested model', async () => {
+      const otherModelId = await embeddingModelRepository.ensureModel('test', 'other', 3);
+
+      await documentRepository.replace(replacement());
+
+      await expect(documentRepository.findState(DEFAULT_WORKSPACE_ID, 'oven.md', otherModelId)).resolves.toMatchObject({
+        chunk_count: 2,
+        embedded_count: 0
+      });
+    });
+
+    it('finds another file of the workspace with the same content, but not the file itself', async () => {
+      await documentRepository.replace(replacement());
+
+      await expect(documentRepository.findDuplicate(DEFAULT_WORKSPACE_ID, 'file-hash-1', 'oven-copy.md')).resolves.toEqual({
+        source_file: 'oven.md'
+      });
+      await expect(documentRepository.findDuplicate(DEFAULT_WORKSPACE_ID, 'file-hash-1', 'oven.md')).resolves.toBeNull();
+    });
+
+    it('never sees documents of another workspace', async () => {
+      await documentRepository.replace(replacement({ workspaceId: OTHER_WORKSPACE_ID }));
+
+      await expect(documentRepository.findState(DEFAULT_WORKSPACE_ID, 'oven.md', modelId)).resolves.toBeNull();
+      await expect(documentRepository.findDuplicate(DEFAULT_WORKSPACE_ID, 'file-hash-1', 'oven-copy.md')).resolves.toBeNull();
+      await expect(documentRepository.readEmbeddingCache(DEFAULT_WORKSPACE_ID, 'oven.md', modelId)).resolves.toEqual(new Map());
+    });
+
+    it('keeps the same file in two workspaces independently', async () => {
+      await documentRepository.replace(replacement());
+      await documentRepository.replace(replacement({ workspaceId: OTHER_WORKSPACE_ID }));
+      await documentRepository.replace(replacement({ workspaceId: OTHER_WORKSPACE_ID, fileHash: 'file-hash-2', chunks: [chunk(0)] }));
+
+      expect(await documentCount()).toBe(2);
+      await expect(documentRepository.findState(DEFAULT_WORKSPACE_ID, 'oven.md', modelId)).resolves.toMatchObject({ chunk_count: 2 });
+    });
+
+    it('rolls the whole replacement back when any insert fails, keeping the previous version', async () => {
+      await documentRepository.replace(replacement());
+
+      await expect(
+        documentRepository.replace(replacement({ fileHash: 'file-hash-2', chunks: [chunk(0, { type: 'figure' as ChunkTypeEnum })] }))
+      ).rejects.toThrow(/chunks_chunk_type_check/);
+      await expect(documentRepository.findState(DEFAULT_WORKSPACE_ID, 'oven.md', modelId)).resolves.toMatchObject({
+        file_hash: 'file-hash-1',
+        chunk_count: 2
+      });
+    });
+  });
+});

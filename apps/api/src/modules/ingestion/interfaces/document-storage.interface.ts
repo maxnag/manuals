@@ -1,0 +1,133 @@
+import { IChunkDraft } from './chunk.interface';
+
+/**
+ * A chunk ready to be stored: draft + hash of its embedding input + vector
+ */
+export interface IStoredChunk extends IChunkDraft {
+  /**
+   * sha256 of the exact text that was embedded (context header + content)
+   *
+   * @var {string}
+   */
+  readonly contentHash: string;
+
+  /**
+   * Embedding of the active model
+   *
+   * @var {number[]}
+   */
+  readonly embedding: readonly number[];
+}
+
+/**
+ * Everything needed to replace a document and its chunks in one transaction
+ */
+export interface IDocumentReplacement {
+  /**
+   * Workspace the document belongs to
+   *
+   * @var {string}
+   */
+  readonly workspaceId: string;
+
+  /**
+   * File name; every stored version with this name is replaced
+   *
+   * @var {string}
+   */
+  readonly sourceFile: string;
+
+  /**
+   * Human-readable title
+   *
+   * @var {string}
+   */
+  readonly title: string;
+
+  /**
+   * Category of the manual
+   *
+   * @var {string}
+   */
+  readonly category: string;
+
+  /**
+   * ISO 639-1 languages of the chunks
+   *
+   * @var {string[]}
+   */
+  readonly languages: readonly string[];
+
+  /**
+   * sha256 of the file
+   *
+   * @var {string}
+   */
+  readonly fileHash: string;
+
+  /**
+   * Number of pages; null for formats without pages
+   *
+   * @var {number | null}
+   */
+  readonly pageCount: number | null;
+
+  /**
+   * Embedding model the vectors belong to
+   *
+   * @var {number}
+   */
+  readonly modelId: number;
+
+  /**
+   * Chunks with their embeddings
+   *
+   * @var {IStoredChunk[]}
+   */
+  readonly chunks: readonly IStoredChunk[];
+}
+
+/**
+ * Stored state of a document, used to skip unchanged files
+ */
+export interface IDocumentState {
+  /**
+   * Document id
+   *
+   * @var {string}
+   */
+  readonly id: string;
+
+  /**
+   * sha256 of the stored file
+   *
+   * @var {string}
+   */
+  readonly file_hash: string;
+
+  /**
+   * Number of chunks
+   *
+   * @var {number}
+   */
+  readonly chunk_count: number;
+
+  /**
+   * Number of chunks with an embedding of the given model
+   *
+   * @var {number}
+   */
+  readonly embedded_count: number;
+}
+
+/**
+ * A document of the workspace with the same file content
+ */
+export interface IDuplicateDocument {
+  /**
+   * File name of the stored copy
+   *
+   * @var {string}
+   */
+  readonly source_file: string;
+}
