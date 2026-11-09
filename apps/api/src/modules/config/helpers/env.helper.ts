@@ -1,0 +1,140 @@
+import { z } from 'zod';
+
+import { ChatProviderEnum, EmbeddingProviderEnum, NodeEnvEnum, ReasoningEffortEnum } from '@manuals/shared';
+
+/**
+ * pgvector HNSW indexes the `vector` type only up to this many dimensions
+ */
+export const PGVECTOR_HNSW_MAX_DIMS = 2000;
+
+/**
+ * Wraps a schema so that a blank value from a `.env` file (`KEY=`) counts as "not set"
+ *
+ * @param {T} schema
+ *
+ * @template T
+ *
+ * @returns {z.ZodType}
+ */
+const optional = <T extends z.ZodType>(schema: T) =>
+  z.preprocess(value => (typeof value === 'string' && value.trim() === '' ? undefined : value), schema.optional());
+
+/**
+ * Comma-separated fallback chain of chat providers: "anthropic, ollama" → ['anthropic', 'ollama']
+ */
+const chatProviderChain = z
+  .string()
+  .transform(value =>
+    value
+      .split(',')
+      .map(item => item.trim())
+      .filter(Boolean)
+  )
+  .pipe(z.array(z.enum(ChatProviderEnum)).min(1, 'at least one provider is required'))
+  .refine(list => new Set(list).size === list.length, 'providers must not repeat');
+
+/**
+ * Shape and defaults of every environment variable the API reads
+ */
+const baseEnvSchema = z.object({
+  NODE_ENV: z.enum(NodeEnvEnum).default(NodeEnvEnum.DEVELOPMENT),
+  API_PORT: z.coerce.number().int().min(1).max(65535).default(3001),
+
+  DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/, error: 'must be a postgres:// URL' }),
+  REDIS_URL: z.url({ protocol: /^rediss?$/, error: 'must be a redis:// URL' }),
+
+  EMBEDDING_PROVIDER: z.enum(EmbeddingProviderEnum),
+  EMBEDDING_MODEL: z.string().min(1),
+  EMBEDDING_DIMS: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(PGVECTOR_HNSW_MAX_DIMS, `must be ≤ ${PGVECTOR_HNSW_MAX_DIMS} (pgvector HNSW limit): use Matryoshka truncation or halfvec`),
+  EMBEDDING_QUERY_INSTRUCTION: optional(z.string()),
+
+  CHAT_PROVIDERS: chatProviderChain,
+  CHAT_REASONING_EFFORT: z.enum(ReasoningEffortEnum).default(ReasoningEffortEnum.NONE),
+
+  OLLAMA_BASE_URL: z.url().default('http://localhost:11434/v1'),
+  OLLAMA_CHAT_MODEL: optional(z.string()),
+  OPENAI_API_KEY: optional(z.string()),
+  OPENAI_CHAT_MODEL: optional(z.string()),
+  ANTHROPIC_API_KEY: optional(z.string()),
+  ANTHROPIC_CHAT_MODEL: optional(z.string()),
+  DEEPSEEK_API_KEY: optional(z.string()),
+  DEEPSEEK_CHAT_MODEL: optional(z.string()),
+  GEMINI_API_KEY: optional(z.string()),
+  GEMINI_CHAT_MODEL: optional(z.string()),
+  CUSTOM_BASE_URL: optional(z.url()),
+  CUSTOM_API_KEY: optional(z.string()),
+  CUSTOM_CHAT_MODEL: optional(z.string()),
+
+  TOP_K: z.coerce.number().int().min(1).max(50).default(5),
+  SCORE_THRESHOLD: z.coerce.number().min(0).max(1).default(0.5)
+});
+
+/**
+ * Variables a provider needs when it is part of the chat chain
+ */
+const CHAT_PROVIDER_REQUIREMENTS: Record<ChatProviderEnum, (keyof z.infer<typeof baseEnvSchema>)[]> = {
+  [ChatProviderEnum.OLLAMA]: ['OLLAMA_BASE_URL', 'OLLAMA_CHAT_MODEL'],
+  [ChatProviderEnum.OPENAI]: ['OPENAI_API_KEY', 'OPENAI_CHAT_MODEL'],
+  [ChatProviderEnum.ANTHROPIC]: ['ANTHROPIC_API_KEY', 'ANTHROPIC_CHAT_MODEL'],
+  [ChatProviderEnum.DEEPSEEK]: ['DEEPSEEK_API_KEY', 'DEEPSEEK_CHAT_MODEL'],
+  [ChatProviderEnum.GEMINI]: ['GEMINI_API_KEY', 'GEMINI_CHAT_MODEL'],
+  [ChatProviderEnum.CUSTOM]: ['CUSTOM_BASE_URL', 'CUSTOM_CHAT_MODEL']
+};
+
+/**
+ * Variables a provider needs when it is the active embedding provider
+ */
+const EMBEDDING_PROVIDER_REQUIREMENTS: Record<EmbeddingProviderEnum, (keyof z.infer<typeof baseEnvSchema>)[]> = {
+  [EmbeddingProviderEnum.OLLAMA]: ['OLLAMA_BASE_URL'],
+  [EmbeddingProviderEnum.OPENAI]: ['OPENAI_API_KEY'],
+  [EmbeddingProviderEnum.GEMINI]: ['GEMINI_API_KEY'],
+  [EmbeddingProviderEnum.CUSTOM]: ['CUSTOM_BASE_URL']
+};
+
+/**
+ * Fail fast: every provider the configuration uses must have its key and model,
+ * so the API refuses to start instead of failing on the first request
+ */
+export const envSchema = baseEnvSchema.superRefine((env, ctx) => {
+  const requireVars = (keys: (keyof typeof env)[], reason: string): void => {
+    for (const key of keys) {
+      if (env[key] === undefined) {
+        ctx.addIssue({ code: 'custom', path: [key], message: `required: ${reason}` });
+      }
+    }
+  };
+
+  for (const provider of env.CHAT_PROVIDERS) {
+    requireVars(CHAT_PROVIDER_REQUIREMENTS[provider], `CHAT_PROVIDERS includes "${provider}"`);
+  }
+
+  requireVars(EMBEDDING_PROVIDER_REQUIREMENTS[env.EMBEDDING_PROVIDER], `EMBEDDING_PROVIDER is "${env.EMBEDDING_PROVIDER}"`);
+});
+
+/**
+ * Parsed, typed and defaulted environment
+ */
+export type EnvType = z.infer<typeof envSchema>;
+
+/**
+ * Validates the raw environment for ConfigModule
+ *
+ * @param {Record<string, unknown>} raw
+ *
+ * @throws {Error} If any variable is missing or malformed; the message lists every problem
+ *
+ * @returns {EnvType}
+ */
+export const validateEnv = (raw: Record<string, unknown>): EnvType => {
+  const result = envSchema.safeParse(raw);
+
+  if (!result.success) {
+    throw new Error(`Invalid environment configuration:\n${z.prettifyError(result.error)}`);
+  }
+
+  return result.data;
+};

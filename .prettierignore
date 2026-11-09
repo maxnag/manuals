@@ -1,0 +1,8 @@
+**/*.md
+**/dist
+**/coverage
+pnpm-lock.yaml
+.claude
+.idea
+docs
+fixtures

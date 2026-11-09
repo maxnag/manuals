@@ -1,0 +1,41 @@
+{
+  "name": "manuals",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Ask AI a question about your manual and get an answer (RAG over user-uploaded manuals).",
+  "license": "MIT",
+  "packageManager": "pnpm@12.11.2",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "pnpm -r build",
+    "dev:api": "pnpm --filter @manuals/shared build && pnpm --filter @manuals/api dev",
+    "db:migrate": "pnpm --filter @manuals/api db:migrate",
+    "db:migrate:test": "pnpm --filter @manuals/api db:migrate:test",
+    "test": "pnpm --filter @manuals/shared build && pnpm -r test",
+    "typecheck": "pnpm --filter @manuals/shared build && pnpm -r typecheck",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "prettier": "prettier --check .",
+    "prettier:fix": "prettier --write .",
+    "prepare": "husky"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@trivago/prettier-plugin-sort-imports": "6.0.2",
+    "eslint": "10.14.0",
+    "eslint-config-prettier": "10.1.8",
+    "eslint-import-resolver-typescript": "4.4.5",
+    "eslint-plugin-import-x": "4.17.1",
+    "eslint-plugin-jest": "29.16.11",
+    "eslint-plugin-prettier": "5.5.7",
+    "eslint-plugin-sonarjs": "4.2.2",
+    "globals": "17.14.0",
+    "husky": "9.1.7",
+    "lint-staged": "17.6.0",
+    "prettier": "3.9.10",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.72.1"
+  }
+}

@@ -1,0 +1,65 @@
+import { ChatProviderEnum, ReasoningEffortEnum } from '@manuals/shared';
+
+import { validateEnv } from './env.helper';
+
+const minimalEnv = {
+  DATABASE_URL: 'postgres://rag:rag@localhost:5432/rag',
+  REDIS_URL: 'redis://localhost:6579',
+  EMBEDDING_PROVIDER: 'ollama',
+  EMBEDDING_MODEL: 'qwen3-embedding:8b',
+  EMBEDDING_DIMS: '1024',
+  CHAT_PROVIDERS: 'ollama',
+  OLLAMA_CHAT_MODEL: 'qwen3.8:27b-mlx'
+};
+
+describe('validateEnv (unit)', () => {
+  it('parses a minimal Ollama-only configuration and applies defaults', () => {
+    const env = validateEnv(minimalEnv);
+
+    expect(env.EMBEDDING_DIMS).toBe(1024);
+    expect(env.CHAT_PROVIDERS).toEqual([ChatProviderEnum.OLLAMA]);
+    expect(env.API_PORT).toBe(3001);
+    expect(env.TOP_K).toBe(5);
+    expect(env.SCORE_THRESHOLD).toBe(0.5);
+    expect(env.CHAT_REASONING_EFFORT).toBe(ReasoningEffortEnum.NONE);
+    expect(env.OLLAMA_BASE_URL).toBe('http://localhost:11434/v1');
+  });
+
+  it('splits and trims the chat provider chain', () => {
+    const env = validateEnv({
+      ...minimalEnv,
+      CHAT_PROVIDERS: ' anthropic , ollama ',
+      ANTHROPIC_API_KEY: 'sk-test',
+      ANTHROPIC_CHAT_MODEL: 'claude-test'
+    });
+
+    expect(env.CHAT_PROVIDERS).toEqual([ChatProviderEnum.ANTHROPIC, ChatProviderEnum.OLLAMA]);
+  });
+
+  it('treats blank values from .env as not set', () => {
+    const env = validateEnv({ ...minimalEnv, OPENAI_API_KEY: '', EMBEDDING_QUERY_INSTRUCTION: ' ' });
+
+    expect(env.OPENAI_API_KEY).toBeUndefined();
+    expect(env.EMBEDDING_QUERY_INSTRUCTION).toBeUndefined();
+  });
+
+  it('requires the key and model of every provider in the chat chain', () => {
+    const run = () => validateEnv({ ...minimalEnv, CHAT_PROVIDERS: 'anthropic,ollama', ANTHROPIC_API_KEY: '' });
+
+    expect(run).toThrow(/ANTHROPIC_API_KEY/);
+    expect(run).toThrow(/ANTHROPIC_CHAT_MODEL/);
+  });
+
+  it('requires the credentials of the active embedding provider', () => {
+    expect(() => validateEnv({ ...minimalEnv, EMBEDDING_PROVIDER: 'openai' })).toThrow(/OPENAI_API_KEY/);
+  });
+
+  it('rejects dimensions above the pgvector HNSW limit', () => {
+    expect(() => validateEnv({ ...minimalEnv, EMBEDDING_DIMS: '4096' })).toThrow(/pgvector HNSW/);
+  });
+
+  it('rejects unknown and duplicated providers', () => {
+    expect(() => validateEnv({ ...minimalEnv, CHAT_PROVIDERS: 'ollama,foo' })).toThrow();
+    expect(() => validateEnv({ ...minimalEnv, CHAT_PROVIDERS: 'ollama,ollama' })).toThrow(/must not repeat/);
+  });
+});

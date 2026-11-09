@@ -147,3 +147,11 @@ vite.config.ts.timestamp-*
 
 # Turbo Repo
 .turbo
+
+# --- Project ---
+# User-uploaded manuals (private, never committed)
+storage/
+# Local eval runs
+eval/results/
+# IDE
+.idea/

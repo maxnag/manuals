@@ -1,0 +1,10 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Install scripts are opt-in (supply-chain safety). Both are denied on purpose:
+# - @scarf/scarf: usage telemetry pulled in by swagger-ui-dist
+# - @parcel/watcher: optional native watcher from Jest; prebuilt binaries are used instead
+allowBuilds:
+  '@parcel/watcher': false
+  '@scarf/scarf': false
