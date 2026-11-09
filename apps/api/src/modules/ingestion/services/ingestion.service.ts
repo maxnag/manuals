@@ -110,12 +110,10 @@ export class IngestionService {
           this.embeddingProvider.dims
         );
 
-    if (modelId !== null) {
-      const skipped = await this.findSkipReason(request, sourceFile, fileHash, modelId);
+    const duplicate = modelId === null ? null : await this.documentRepository.findDuplicate(request.workspaceId, fileHash, sourceFile);
 
-      if (skipped !== null) {
-        return this.report(sourceFile, skipped.outcome, [], startedAt, { note: skipped.note });
-      }
+    if (duplicate !== null) {
+      return this.report(sourceFile, IngestOutcomeEnum.DUPLICATE, [], startedAt, { note: `same content as ${duplicate.source_file}` });
     }
 
     const parsed = await this.parse(content, sourceFile);
@@ -136,7 +134,14 @@ export class IngestionService {
       return this.report(sourceFile, IngestOutcomeEnum.DRY_RUN, drafts, startedAt, { withDrafts: true });
     }
 
-    const { chunks, embedded, reused } = await this.embed(request, sourceFile, modelId, drafts, `${title} (${category})`);
+    const inputs = drafts.map(draft => this.embeddingInput(`${title} (${category})`, draft));
+    const hashes = inputs.map(input => sha256(input));
+
+    if (!request.force && (await this.isUnchanged(request, sourceFile, fileHash, modelId, hashes))) {
+      return this.report(sourceFile, IngestOutcomeEnum.UNCHANGED, drafts, startedAt, { note: 'same chunks already embedded' });
+    }
+
+    const { chunks, embedded, reused } = await this.embed(request, sourceFile, modelId, drafts, inputs);
 
     await this.documentRepository.replace({
       workspaceId: request.workspaceId,
@@ -158,42 +163,33 @@ export class IngestionService {
   }
 
   /**
-   * DUPLICATE when another file of the workspace has the same content; UNCHANGED when the same file is stored
-   * and every chunk is embedded by the active model (and --force is not given)
+   * Whether the stored version is the same file chunked into the same chunks, every one embedded by the active model.
+   * Comparing the chunks, not only the file, catches a changed language filter, category, title or chunking settings
    *
    * @param {IIngestRequest} request
    * @param {string} sourceFile
    * @param {string} fileHash
    * @param {number} modelId
+   * @param {string[]} hashes
    *
-   * @returns {Promise<{ outcome: IngestOutcomeEnum; note: string } | null>}
+   * @returns {Promise<boolean>}
    */
-  private async findSkipReason(
+  private async isUnchanged(
     request: IIngestRequest,
     sourceFile: string,
     fileHash: string,
-    modelId: number
-  ): Promise<{ outcome: IngestOutcomeEnum; note: string } | null> {
-    const duplicate = await this.documentRepository.findDuplicate(request.workspaceId, fileHash, sourceFile);
-
-    if (duplicate !== null) {
-      return { outcome: IngestOutcomeEnum.DUPLICATE, note: `same content as ${duplicate.source_file}` };
-    }
-
-    if (request.force) {
-      return null;
-    }
-
+    modelId: number,
+    hashes: readonly string[]
+  ): Promise<boolean> {
     const state = await this.documentRepository.findState(request.workspaceId, sourceFile, modelId);
 
-    if (state !== null && state.file_hash === fileHash && state.chunk_count > 0 && state.embedded_count === state.chunk_count) {
-      return {
-        outcome: IngestOutcomeEnum.UNCHANGED,
-        note: `${state.chunk_count} chunks already embedded; use --force after changing chunking settings`
-      };
-    }
-
-    return null;
+    return (
+      state !== null &&
+      state.file_hash === fileHash &&
+      state.embedded_count === state.chunk_count &&
+      state.content_hashes.length === hashes.length &&
+      state.content_hashes.every((hash, index) => hash === hashes[index])
+    );
   }
 
   /**
@@ -358,7 +354,7 @@ export class IngestionService {
    * @param {string} sourceFile
    * @param {number} modelId
    * @param {IChunkDraft[]} drafts
-   * @param {string} documentLabel
+   * @param {string[]} inputs Embedding input of every draft
    *
    * @returns {Promise<{ chunks: IStoredChunk[]; embedded: number; reused: number }>}
    */
@@ -367,9 +363,8 @@ export class IngestionService {
     sourceFile: string,
     modelId: number,
     drafts: readonly IChunkDraft[],
-    documentLabel: string
+    inputs: readonly string[]
   ): Promise<{ chunks: IStoredChunk[]; embedded: number; reused: number }> {
-    const inputs = drafts.map(draft => this.embeddingInput(documentLabel, draft));
     const hashes = inputs.map(input => sha256(input));
     const cache = request.force
       ? new Map<string, number[]>()

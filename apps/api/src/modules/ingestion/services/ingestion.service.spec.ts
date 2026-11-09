@@ -11,7 +11,7 @@ import { EMBEDDING_PROVIDER } from '../../../constants';
 import { sha256 } from '../../../helpers/hash.helper';
 import { LanguageDetectorService } from '../../language/services/language-detector.service';
 import { IEmbeddingProvider } from '../../providers/interfaces/embedding-provider.interface';
-import { IDocumentReplacement } from '../interfaces/document-storage.interface';
+import { IDocumentReplacement, IDocumentState } from '../interfaces/document-storage.interface';
 import { DocumentRepository } from '../repositories/document.repository';
 import { EmbeddingModelRepository } from '../repositories/embedding-model.repository';
 import { IngestionService } from './ingestion.service';
@@ -45,6 +45,24 @@ describe('IngestionService (unit)', () => {
     ingestionService.ingest({ filePath: OVEN, workspaceId: WORKSPACE_ID, ...overrides });
 
   const lastReplacement = (): IDocumentReplacement => replaceSpy.mock.calls.at(-1)?.[0] as IDocumentReplacement;
+
+  const storeOven = async (overrides: Partial<IDocumentState> = {}): Promise<void> => {
+    await ingest();
+
+    const hashes = lastReplacement().chunks.map(chunk => chunk.contentHash);
+
+    replaceSpy.mockClear();
+    embedSpy.mockClear();
+    jest.spyOn(documentRepository, 'readEmbeddingCache').mockClear();
+    jest.spyOn(documentRepository, 'findState').mockResolvedValue({
+      id: 'document-id',
+      file_hash: sha256(readFileSync(OVEN)),
+      chunk_count: hashes.length,
+      embedded_count: hashes.length,
+      content_hashes: hashes,
+      ...overrides
+    });
+  };
 
   beforeEach(async () => {
     const configService = createMock<ConfigService>();
@@ -124,35 +142,31 @@ describe('IngestionService (unit)', () => {
       expect(replaceSpy).not.toHaveBeenCalled();
     });
 
-    it('reports an unchanged file whose chunks are all embedded by the active model', async () => {
-      jest.spyOn(documentRepository, 'findState').mockResolvedValue({
-        id: 'document-id',
-        file_hash: sha256(readFileSync(OVEN)),
-        chunk_count: OVEN_CHUNKS,
-        embedded_count: OVEN_CHUNKS
-      });
+    it('reports an unchanged file whose chunks are the same and all embedded by the active model', async () => {
+      await storeOven();
 
       const report = await ingest();
 
       expect(report.outcome).toBe(IngestOutcomeEnum.UNCHANGED);
       expect(embedSpy).not.toHaveBeenCalled();
+      expect(replaceSpy).not.toHaveBeenCalled();
     });
 
     it('re-ingests the same file when the active model has not embedded every chunk', async () => {
-      jest
-        .spyOn(documentRepository, 'findState')
-        .mockResolvedValue({ id: 'document-id', file_hash: sha256(readFileSync(OVEN)), chunk_count: OVEN_CHUNKS, embedded_count: 0 });
+      await storeOven({ embedded_count: 0 });
 
       await expect(ingest()).resolves.toMatchObject({ outcome: IngestOutcomeEnum.INGESTED });
     });
 
+    it('re-ingests the same file when the request chunks it differently, e.g. another category or language filter', async () => {
+      await storeOven();
+
+      await expect(ingest({ category: 'kitchen' })).resolves.toMatchObject({ outcome: IngestOutcomeEnum.INGESTED, embedded: OVEN_CHUNKS });
+      expect(lastReplacement().category).toBe('kitchen');
+    });
+
     it('re-embeds everything with force, ignoring the stored state and the cache', async () => {
-      jest.spyOn(documentRepository, 'findState').mockResolvedValue({
-        id: 'document-id',
-        file_hash: sha256(readFileSync(OVEN)),
-        chunk_count: OVEN_CHUNKS,
-        embedded_count: OVEN_CHUNKS
-      });
+      await storeOven();
 
       const report = await ingest({ force: true });
 

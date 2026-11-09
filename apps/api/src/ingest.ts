@@ -13,6 +13,7 @@ import {
   DEFAULT_WORKSPACE_ID,
   INGEST_FORMAT_BY_EXTENSION
 } from './constants';
+import { fromCaller, withoutSeparator } from './helpers/cli.helper';
 import { IIngestReport } from './modules/ingestion/interfaces/ingest.interface';
 import { IngestionService } from './modules/ingestion/services/ingestion.service';
 
@@ -28,35 +29,9 @@ const USAGE = `Usage: pnpm ingest [-- options]
   --workspace <uuid>   workspace (default: ${DEFAULT_WORKSPACE_ID})
   --languages <list>   comma-separated ISO 639-1 codes to keep, e.g. "ru,en"
   --dry-run            parse and chunk only: no embeddings, no database writes
-  --force              re-embed even if the file did not change
+  --force              re-embed every chunk, ignoring stored embeddings
   --show-chunks        print every chunk (with --dry-run)
   --help`;
-
-/**
- * Resolves a path given on the command line against the directory pnpm was started from
- *
- * @param {string} target
- *
- * @returns {string}
- */
-const fromCaller = (target: string): string => path.resolve(process.env.INIT_CWD ?? process.cwd(), target);
-
-/**
- * Arguments without the leading "--" that `pnpm ingest -- --flag` passes through (once per pnpm level)
- *
- * @param {string[]} args
- *
- * @returns {string[]}
- */
-const withoutSeparator = (args: readonly string[]): string[] => {
-  const rest = [...args];
-
-  while (rest[0] === '--') {
-    rest.shift();
-  }
-
-  return rest;
-};
 
 /**
  * Supported files of the directories, sorted; a missing directory is skipped

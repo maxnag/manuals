@@ -276,3 +276,19 @@ export const CLI_DEFAULT_DIRECTORIES = ['fixtures/manuals', 'storage'];
  * Characters of a chunk shown by --show-chunks
  */
 export const CLI_PREVIEW_LENGTH = 160;
+
+/**
+ * Eval set run when --set is not given, relative to the repository root: the committed questions over the fixtures
+ */
+export const EVAL_DEFAULT_SET = 'eval/fixtures.json';
+
+/**
+ * Directory of the saved eval runs, relative to the repository root; git-ignored
+ */
+export const EVAL_RESULTS_DIRECTORY = 'eval/results';
+
+/**
+ * Similarity thresholds tried by the calibration table: from clearly too permissive to clearly too strict
+ * for the multilingual models in use (relevant fragments score ≈ 0.6–0.85, unrelated ones ≈ 0.2–0.45)
+ */
+export const EVAL_CALIBRATION_THRESHOLDS: readonly number[] = [0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7];

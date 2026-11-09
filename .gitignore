@@ -157,3 +157,5 @@ storage/
 eval/results/
 # IDE
 .idea/
+# Eval set over private manuals
+eval/private.json

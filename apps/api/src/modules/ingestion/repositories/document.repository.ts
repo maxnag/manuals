@@ -18,7 +18,7 @@ export class DocumentRepository {
   constructor(private readonly databaseService: DatabaseService) {}
 
   /**
-   * Stored state of a ready document: its file hash, chunk count and how many chunks the model has embedded
+   * Stored state of a ready document: its file hash, chunk hashes and how many chunks the model has embedded
    *
    * @param {string} workspaceId
    * @param {string} sourceFile
@@ -28,7 +28,8 @@ export class DocumentRepository {
    */
   async findState(workspaceId: string, sourceFile: string, modelId: number): Promise<IDocumentState | null> {
     const { rows } = await this.databaseService.query<IDocumentState>(
-      `SELECT d.id, d.file_hash, count(c.id)::int AS chunk_count, count(e.chunk_id)::int AS embedded_count
+      `SELECT d.id, d.file_hash, count(c.id)::int AS chunk_count, count(e.chunk_id)::int AS embedded_count,
+              coalesce(array_agg(c.content_hash ORDER BY c.chunk_index) FILTER (WHERE c.id IS NOT NULL), '{}') AS content_hashes
        FROM documents d
        LEFT JOIN chunks c ON c.document_id = d.id
        LEFT JOIN chunk_embeddings e ON e.chunk_id = c.id AND e.model_id = $3
@@ -82,7 +83,9 @@ export class DocumentRepository {
   }
 
   /**
-   * Replaces every version of the document with the new one, its chunks and embeddings, in one transaction
+   * Replaces every version of the document with the new one, its chunks and embeddings, in one transaction.
+   * Embeddings of other models are kept for the chunks whose content hash did not change: the hash covers the whole
+   * embedding input, so such a vector is still valid, and indexing with one model never wipes another one
    *
    * @param {IDocumentReplacement} replacement
    *
@@ -90,6 +93,15 @@ export class DocumentRepository {
    */
   async replace(replacement: IDocumentReplacement): Promise<string> {
     return this.databaseService.transaction(async client => {
+      const { rows: kept } = await client.query<{ content_hash: string; model_id: number; embedding: string }>(
+        `SELECT c.content_hash, e.model_id, e.embedding::text AS embedding
+         FROM documents d
+         JOIN chunks c ON c.document_id = d.id
+         JOIN chunk_embeddings e ON e.chunk_id = c.id AND e.model_id <> $3
+         WHERE d.workspace_id = $1 AND d.source_file = $2`,
+        [replacement.workspaceId, replacement.sourceFile, replacement.modelId]
+      );
+
       await client.query('DELETE FROM documents WHERE workspace_id = $1 AND source_file = $2', [
         replacement.workspaceId,
         replacement.sourceFile
@@ -118,6 +130,13 @@ export class DocumentRepository {
          SELECT chunk_id, $2, embedding::vector
          FROM unnest($1::bigint[], $3::text[]) AS t (chunk_id, embedding)`,
         [chunkIds, replacement.modelId, replacement.chunks.map(chunk => toSql([...chunk.embedding]) as string)]
+      );
+      await client.query(
+        `INSERT INTO chunk_embeddings (chunk_id, model_id, embedding)
+         SELECT DISTINCT ON (c.id, k.model_id) c.id, k.model_id, k.embedding::vector
+         FROM unnest($2::text[], $3::smallint[], $4::text[]) AS k (content_hash, model_id, embedding)
+         JOIN chunks c ON c.document_id = $1 AND c.content_hash = k.content_hash`,
+        [documentId, kept.map(row => row.content_hash), kept.map(row => row.model_id), kept.map(row => row.embedding)]
       );
 
       return documentId;

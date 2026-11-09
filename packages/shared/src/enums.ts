@@ -203,3 +203,49 @@ export enum IngestOutcomeEnum {
   DRY_RUN = 'dry_run',
   FAILED = 'failed'
 }
+
+/**
+ * Behaviour an eval question expects from the assistant
+ */
+export enum EvalBehaviorEnum {
+  /**
+   * An answer with citations from one category
+   */
+  ANSWER = 'answer',
+  /**
+   * "Not found in the manual", with or without calling the model
+   */
+  NOT_FOUND = 'not_found',
+  /**
+   * A clarifying question back to the user
+   */
+  CLARIFY = 'clarify',
+  /**
+   * An answer that cites manuals of several categories
+   */
+  MULTI = 'multi'
+}
+
+/**
+ * What an eval question exercises; metrics are also reported per kind
+ */
+export enum EvalKindEnum {
+  ANSWERABLE = 'answerable',
+  /**
+   * The question and the manual are written in different languages
+   */
+  MULTILINGUAL = 'multilingual',
+  TRAP = 'trap',
+  /**
+   * The manual contains instructions addressed to the model
+   */
+  INJECTION = 'injection',
+  /**
+   * The answer exists only in a figure, which ingestion does not read
+   */
+  IMAGE = 'image',
+  /**
+   * Unrelated to every manual; calibrates the similarity threshold
+   */
+  OFF_TOPIC = 'off_topic'
+}

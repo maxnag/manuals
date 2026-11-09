@@ -90,6 +90,6 @@ const createChatProviderChain = (configService: ConfigService<EnvType, true>): I
     { provide: CHAT_PROVIDER_CHAIN, inject: [ConfigService], useFactory: createChatProviderChain },
     FallbackChatService
   ],
-  exports: [EMBEDDING_PROVIDER, FallbackChatService]
+  exports: [EMBEDDING_PROVIDER, CHAT_PROVIDER_CHAIN, FallbackChatService]
 })
 export class ProvidersModule {}

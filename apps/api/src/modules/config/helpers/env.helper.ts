@@ -56,7 +56,7 @@ const baseEnvSchema = z.object({
   CHUNK_MIN_TOKENS: z.coerce.number().int().min(0).max(1000).default(32),
 
   CHAT_PROVIDERS: chatProviderChain,
-  CHAT_REASONING_EFFORT: z.enum(ReasoningEffortEnum).default(ReasoningEffortEnum.NONE),
+  CHAT_REASONING_EFFORT: z.enum(ReasoningEffortEnum).default(ReasoningEffortEnum.LOW),
 
   OLLAMA_BASE_URL: z.url().default('http://localhost:11434/v1'),
   OLLAMA_CHAT_MODEL: optional(z.string()),
@@ -73,7 +73,7 @@ const baseEnvSchema = z.object({
   CUSTOM_CHAT_MODEL: optional(z.string()),
 
   TOP_K: z.coerce.number().int().min(1).max(50).default(5),
-  SCORE_THRESHOLD: z.coerce.number().min(0).max(1).default(0.5),
+  SCORE_THRESHOLD: z.coerce.number().min(0).max(1).default(0.55),
   DUPLICATE_SIMILARITY: z.coerce.number().min(0).max(1).default(0.86)
 });
 

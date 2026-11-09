@@ -112,7 +112,8 @@ describe('Ingestion repositories (e2e, rag_test)', () => {
       await expect(documentRepository.findState(DEFAULT_WORKSPACE_ID, 'oven.md', modelId)).resolves.toMatchObject({
         file_hash: 'file-hash-1',
         chunk_count: 2,
-        embedded_count: 2
+        embedded_count: 2,
+        content_hashes: ['hash-0', 'hash-1']
       });
       await expect(documentRepository.readEmbeddingCache(DEFAULT_WORKSPACE_ID, 'oven.md', modelId)).resolves.toEqual(
         new Map([
@@ -141,6 +142,27 @@ describe('Ingestion repositories (e2e, rag_test)', () => {
       await expect(documentRepository.findState(DEFAULT_WORKSPACE_ID, 'oven.md', otherModelId)).resolves.toMatchObject({
         chunk_count: 2,
         embedded_count: 0
+      });
+    });
+
+    it('keeps the embeddings of other models for the chunks whose content did not change', async () => {
+      const otherModelId = await embeddingModelRepository.ensureModel('test', 'other', 3);
+
+      await documentRepository.replace(replacement());
+      await documentRepository.replace(
+        replacement({ modelId: otherModelId, chunks: [chunk(0, { embedding: [7, 7, 7] }), chunk(1, { contentHash: 'hash-new' })] })
+      );
+
+      await expect(documentRepository.readEmbeddingCache(DEFAULT_WORKSPACE_ID, 'oven.md', modelId)).resolves.toEqual(
+        new Map([['hash-0', [0, 1, 0]]])
+      );
+      await expect(documentRepository.findState(DEFAULT_WORKSPACE_ID, 'oven.md', modelId)).resolves.toMatchObject({
+        chunk_count: 2,
+        embedded_count: 1
+      });
+      await expect(documentRepository.findState(DEFAULT_WORKSPACE_ID, 'oven.md', otherModelId)).resolves.toMatchObject({
+        chunk_count: 2,
+        embedded_count: 2
       });
     });
 

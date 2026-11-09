@@ -13,16 +13,17 @@
     "dev:api": "pnpm --filter @manuals/shared build && pnpm --filter @manuals/api dev",
     "db:migrate": "pnpm --filter @manuals/api db:migrate",
     "db:migrate:test": "pnpm --filter @manuals/api db:migrate:test",
+    "ingest": "pnpm --filter @manuals/shared build && pnpm --filter @manuals/api build && pnpm --filter @manuals/api ingest",
+    "eval": "pnpm --filter @manuals/shared build && pnpm --filter @manuals/api build && pnpm --filter @manuals/api eval",
     "test": "pnpm --filter @manuals/shared build && pnpm -r test",
+    "test:e2e": "pnpm --filter @manuals/shared build && pnpm --filter @manuals/api test:e2e",
+    "test:coverage": "pnpm --filter @manuals/shared build && pnpm --filter @manuals/api test:coverage",
     "typecheck": "pnpm --filter @manuals/shared build && pnpm -r typecheck",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "prettier": "prettier --check .",
     "prettier:fix": "prettier --write .",
-    "prepare": "husky",
-    "ingest": "pnpm --filter @manuals/shared build && pnpm --filter @manuals/api build && pnpm --filter @manuals/api ingest",
-    "test:coverage": "pnpm --filter @manuals/shared build && pnpm --filter @manuals/api test:coverage",
-    "test:e2e": "pnpm --filter @manuals/shared build && pnpm --filter @manuals/api test:e2e"
+    "prepare": "husky"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

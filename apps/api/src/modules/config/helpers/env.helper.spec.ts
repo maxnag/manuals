@@ -20,8 +20,8 @@ describe('validateEnv (unit)', () => {
     expect(env.CHAT_PROVIDERS).toEqual([ChatProviderEnum.OLLAMA]);
     expect(env.API_PORT).toBe(3001);
     expect(env.TOP_K).toBe(5);
-    expect(env.SCORE_THRESHOLD).toBe(0.5);
-    expect(env.CHAT_REASONING_EFFORT).toBe(ReasoningEffortEnum.NONE);
+    expect(env.SCORE_THRESHOLD).toBeCloseTo(0.55);
+    expect(env.CHAT_REASONING_EFFORT).toBe(ReasoningEffortEnum.LOW);
     expect(env.OLLAMA_BASE_URL).toBe('http://localhost:11434/v1');
   });
 

@@ -7,14 +7,15 @@
     "build": "nest build",
     "dev": "nest start --watch",
     "start": "node dist/main.js",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
     "db:migrate": "node --env-file-if-exists=../../.env scripts/migrate.mts",
     "db:migrate:test": "node --env-file-if-exists=../../.env scripts/migrate.mts --test",
+    "ingest": "node --env-file-if-exists=../../.env dist/ingest.js",
+    "eval": "node --env-file-if-exists=../../.env dist/eval.js",
     "test": "NODE_OPTIONS='--experimental-vm-modules --disable-warning=ExperimentalWarning' jest",
     "test:watch": "NODE_OPTIONS='--experimental-vm-modules --disable-warning=ExperimentalWarning' jest --watch",
-    "ingest": "node --env-file-if-exists=../../.env dist/ingest.js",
     "test:coverage": "NODE_OPTIONS='--experimental-vm-modules --disable-warning=ExperimentalWarning' jest --coverage",
-    "test:e2e": "NODE_OPTIONS='--experimental-vm-modules --disable-warning=ExperimentalWarning' jest --config test/jest-e2e.json --runInBand"
+    "test:e2e": "NODE_OPTIONS='--experimental-vm-modules --disable-warning=ExperimentalWarning' jest --config test/jest-e2e.json --runInBand",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.1.0",
@@ -70,6 +71,7 @@
       "!**/interfaces/**",
       "!main.ts",
       "!ingest.ts",
+      "!eval.ts",
       "!**/*.module.ts"
     ]
   }

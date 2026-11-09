@@ -118,6 +118,13 @@ export interface IDocumentState {
    * @var {number}
    */
   readonly embedded_count: number;
+
+  /**
+   * Content hashes of the chunks in chunk order; equal hashes mean the new version chunks the file the same way
+   *
+   * @var {string[]}
+   */
+  readonly content_hashes: readonly string[];
 }
 
 /**
