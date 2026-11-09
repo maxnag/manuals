@@ -7,6 +7,14 @@ export enum GuardrailCodeEnum {
    */
   LOW_SCORE = 'low_score',
   /**
+   * The question names an error code no retrieved fragment contains — the LLM was not called
+   */
+  UNKNOWN_CODE = 'unknown_code',
+  /**
+   * The model found no answer in the retrieved fragments
+   */
+  NOT_IN_CONTEXT = 'not_in_context',
+  /**
    * The question matches several categories ambiguously — a clarifying question is returned
    */
   CLARIFICATION = 'clarification',
@@ -79,6 +87,49 @@ export enum ChatProviderEnum {
    * Any OpenAI-compatible server
    */
   CUSTOM = 'custom'
+}
+
+/**
+ * API family a chat provider speaks; one adapter per family
+ */
+export enum ChatAdapterEnum {
+  /**
+   * OpenAI Chat Completions and every server that copies it: Ollama, DeepSeek, Gemini, vLLM…
+   */
+  OPENAI_COMPATIBLE = 'openai_compatible',
+  ANTHROPIC = 'anthropic'
+}
+
+/**
+ * Name of the output token limit in an OpenAI-compatible dialect
+ */
+export enum MaxTokensParameterEnum {
+  /**
+   * Understood by Ollama, DeepSeek, Gemini and most servers; rejected by OpenAI reasoning models
+   */
+  MAX_TOKENS = 'max_tokens',
+  /**
+   * Current OpenAI name; Ollama silently ignores it
+   */
+  MAX_COMPLETION_TOKENS = 'max_completion_tokens'
+}
+
+/**
+ * Author of a message sent to a chat model; the system prompt is passed separately
+ */
+export enum ChatMessageRoleEnum {
+  USER = 'user',
+  ASSISTANT = 'assistant'
+}
+
+/**
+ * Machine-readable codes of API errors
+ */
+export enum APIErrorCodeEnum {
+  /**
+   * Every chat provider of the fallback chain is down, rate-limited or timed out
+   */
+  PROVIDERS_UNAVAILABLE = 'providers_unavailable'
 }
 
 /**

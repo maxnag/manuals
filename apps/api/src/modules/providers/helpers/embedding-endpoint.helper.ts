@@ -1,6 +1,6 @@
 import { EmbeddingProviderEnum } from '@manuals/shared';
 
-import { EMBEDDING_HOSTED_BASE_URLS, EMBEDDING_PLACEHOLDER_API_KEY } from '../../../constants';
+import { PROVIDER_GEMINI_BASE_URL, PROVIDER_OPENAI_BASE_URL, PROVIDER_PLACEHOLDER_API_KEY } from '../../../constants';
 import { EnvType } from '../../config/helpers/env.helper';
 import { IEmbeddingEndpoint } from '../interfaces/embedding-endpoint.interface';
 
@@ -40,12 +40,12 @@ export const resolveEmbeddingEndpoint = (env: EmbeddingEnvType): IEmbeddingEndpo
 
   switch (env.EMBEDDING_PROVIDER) {
     case EmbeddingProviderEnum.OLLAMA:
-      return { ...common, baseURL: env.OLLAMA_BASE_URL, apiKey: EMBEDDING_PLACEHOLDER_API_KEY };
+      return { ...common, baseURL: env.OLLAMA_BASE_URL, apiKey: PROVIDER_PLACEHOLDER_API_KEY };
     case EmbeddingProviderEnum.OPENAI:
-      return { ...common, baseURL: EMBEDDING_HOSTED_BASE_URLS[EmbeddingProviderEnum.OPENAI], apiKey: env.OPENAI_API_KEY ?? '' };
+      return { ...common, baseURL: PROVIDER_OPENAI_BASE_URL, apiKey: env.OPENAI_API_KEY ?? '' };
     case EmbeddingProviderEnum.GEMINI:
-      return { ...common, baseURL: EMBEDDING_HOSTED_BASE_URLS[EmbeddingProviderEnum.GEMINI], apiKey: env.GEMINI_API_KEY ?? '' };
+      return { ...common, baseURL: PROVIDER_GEMINI_BASE_URL, apiKey: env.GEMINI_API_KEY ?? '' };
     case EmbeddingProviderEnum.CUSTOM:
-      return { ...common, baseURL: env.CUSTOM_BASE_URL ?? '', apiKey: env.CUSTOM_API_KEY ?? EMBEDDING_PLACEHOLDER_API_KEY };
+      return { ...common, baseURL: env.CUSTOM_BASE_URL ?? '', apiKey: env.CUSTOM_API_KEY ?? PROVIDER_PLACEHOLDER_API_KEY };
   }
 };

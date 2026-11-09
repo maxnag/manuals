@@ -97,11 +97,11 @@ export interface IChatResponse {
   readonly answer: string;
 
   /**
-   * ISO 639-1 language code of the answer
+   * ISO 639-1 language code of the question, which the answer is written in; null when the question is too short to tell
    *
-   * @var {string}
+   * @var {string | null}
    */
-  readonly answer_language: string;
+  readonly answer_language: string | null;
 
   /**
    * Category the answer is about; null when not determined

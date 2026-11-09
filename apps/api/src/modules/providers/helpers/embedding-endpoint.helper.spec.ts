@@ -1,6 +1,6 @@
 import { EmbeddingProviderEnum } from '@manuals/shared';
 
-import { EMBEDDING_HOSTED_BASE_URLS, EMBEDDING_PLACEHOLDER_API_KEY } from '../../../constants';
+import { PROVIDER_GEMINI_BASE_URL, PROVIDER_OPENAI_BASE_URL, PROVIDER_PLACEHOLDER_API_KEY } from '../../../constants';
 import { EmbeddingEnvType, resolveEmbeddingEndpoint } from './embedding-endpoint.helper';
 
 const env: EmbeddingEnvType = {
@@ -28,10 +28,10 @@ describe('resolveEmbeddingEndpoint() (unit)', () => {
   });
 
   it.each([
-    [EmbeddingProviderEnum.OLLAMA, 'http://localhost:11434/v1', EMBEDDING_PLACEHOLDER_API_KEY],
-    [EmbeddingProviderEnum.OPENAI, EMBEDDING_HOSTED_BASE_URLS[EmbeddingProviderEnum.OPENAI], 'sk-openai'],
-    [EmbeddingProviderEnum.GEMINI, EMBEDDING_HOSTED_BASE_URLS[EmbeddingProviderEnum.GEMINI], 'gemini-key'],
-    [EmbeddingProviderEnum.CUSTOM, 'https://vllm.example.com/v1', EMBEDDING_PLACEHOLDER_API_KEY]
+    [EmbeddingProviderEnum.OLLAMA, 'http://localhost:11434/v1', PROVIDER_PLACEHOLDER_API_KEY],
+    [EmbeddingProviderEnum.OPENAI, PROVIDER_OPENAI_BASE_URL, 'sk-openai'],
+    [EmbeddingProviderEnum.GEMINI, PROVIDER_GEMINI_BASE_URL, 'gemini-key'],
+    [EmbeddingProviderEnum.CUSTOM, 'https://vllm.example.com/v1', PROVIDER_PLACEHOLDER_API_KEY]
   ])('resolves %s to its base URL and key', (provider, baseURL, apiKey) => {
     expect(resolveEmbeddingEndpoint({ ...env, EMBEDDING_PROVIDER: provider })).toMatchObject({ provider, baseURL, apiKey });
   });

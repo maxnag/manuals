@@ -1,6 +1,6 @@
 import path from 'node:path';
 
-import { DocumentFormatEnum, EmbeddingProviderEnum } from '@manuals/shared';
+import { DocumentFormatEnum } from '@manuals/shared';
 
 /**
  * Workspace used by the CLI tools (ingest, eval, MCP) that act without a user session;
@@ -34,6 +34,37 @@ export const HEALTH_REQUIRED_REDIS_EVICTION_POLICY = 'noeviction';
 export const HEALTH_OLLAMA_TIMEOUT_MS = 3_000;
 
 /**
+ * OpenAI-compatible API of OpenAI; used for both chat and embeddings
+ */
+export const PROVIDER_OPENAI_BASE_URL = 'https://api.openai.com/v1';
+
+/**
+ * OpenAI-compatible API of Gemini; used for both chat and embeddings
+ */
+export const PROVIDER_GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/openai/';
+
+/**
+ * OpenAI-compatible API of DeepSeek
+ */
+export const PROVIDER_DEEPSEEK_BASE_URL = 'https://api.deepseek.com/v1';
+
+/**
+ * Local servers accept any key, the SDKs require a non-empty one
+ */
+export const PROVIDER_PLACEHOLDER_API_KEY = 'not-needed';
+
+/**
+ * HTTP statuses below 500 that mean "try again later" rather than "the request is wrong":
+ * request timeout, conflict (lock contention), rate limit
+ */
+export const PROVIDER_TRANSIENT_HTTP_STATUSES: ReadonlySet<number> = new Set([408, 409, 429]);
+
+/**
+ * Every status from this one up is a server error: transient by definition
+ */
+export const PROVIDER_SERVER_ERROR_MIN_STATUS = 500;
+
+/**
  * Retries of the SDK on 408 / 409 / 429 / 5xx and network errors, with exponential backoff
  */
 export const EMBEDDING_MAX_RETRIES = 3;
@@ -44,17 +75,101 @@ export const EMBEDDING_MAX_RETRIES = 3;
 export const EMBEDDING_REQUEST_TIMEOUT_MS = 120_000;
 
 /**
- * Default base URLs of the OpenAI-compatible APIs of hosted providers
+ * DI token of the ordered fallback chain of IChatProvider
  */
-export const EMBEDDING_HOSTED_BASE_URLS = {
-  [EmbeddingProviderEnum.OPENAI]: 'https://api.openai.com/v1',
-  [EmbeddingProviderEnum.GEMINI]: 'https://generativelanguage.googleapis.com/v1beta/openai/'
-} as const;
+export const CHAT_PROVIDER_CHAIN = 'CHAT_PROVIDER_CHAIN';
 
 /**
- * Local servers accept any key, the SDK requires a non-empty one
+ * Retries of the SDK inside one chat provider before falling back to the next one. Low on purpose: the next provider
+ * is a faster way out of an outage than exponential backoff against the same one
  */
-export const EMBEDDING_PLACEHOLDER_API_KEY = 'not-needed';
+export const CHAT_MAX_RETRIES = 1;
+
+/**
+ * Nearest chunks fetched per query before fusion and deduplication. Translations of one section take several places,
+ * so the depth must be well above TOP_K; also the hnsw.ef_search of the query, which must not be below its LIMIT
+ */
+export const SEARCH_CANDIDATES_PER_QUERY = 40;
+
+/**
+ * Reciprocal Rank Fusion constant: score = Σ 1 / (k + rank). 60 is the value of the original paper (Cormack et al., 2009);
+ * a large k flattens the bonus of the first places, so one query cannot dominate the fused ranking
+ */
+export const SEARCH_RRF_K = 60;
+
+/**
+ * pgvector iterative index scan: keeps walking the HNSW graph until LIMIT rows pass the filters (workspace, category).
+ * relaxed_order is faster than strict_order; the query re-sorts what it found
+ */
+export const SEARCH_ITERATIVE_SCAN = 'relaxed_order';
+
+/**
+ * Detector scores of a short question this close to the best one count as a tie, broken in favour of a language the
+ * workspace documents are written in. Measured on fixture questions: wrong guesses tie with the right language
+ * (ru / bg 0.82 / 0.82, en / es 0.75 / 0.75), real differences are ≥ 0.04 (be / uk 0.84 / 0.79)
+ */
+export const LANGUAGE_QUERY_TIE_MARGIN = 0.02;
+
+/**
+ * Below this many letters the detector's language of a question is a guess, and the language named by the translation
+ * model wins. Above it the detector wins: on full sentences it was right on every probe, while the model once took
+ * a Belarusian sentence for Ukrainian; its mistakes were all on one or two words ("E-5 piekarnik" → Latvian)
+ */
+export const LANGUAGE_QUERY_RELIABLE_MIN_LETTERS = 20;
+
+/**
+ * A question in a language no document has is translated into this many document languages, most frequent first.
+ * The multilingual embedding model already searches across languages; a translation is a second signal, and each one
+ * costs an embedding and a search
+ */
+export const QUERY_TRANSLATION_MAX_LANGUAGES = 2;
+
+/**
+ * Output limit of the translation call: the question in a few languages as JSON
+ */
+export const QUERY_TRANSLATION_MAX_TOKENS = 512;
+
+/**
+ * Timeout of the translation call; translation is optional, so a slow provider must not hold the answer for long
+ */
+export const QUERY_TRANSLATION_TIMEOUT_MS = 30_000;
+
+/**
+ * Translations kept in memory; the same questions repeat (eval runs, popular questions)
+ */
+export const QUERY_TRANSLATION_CACHE_SIZE = 500;
+
+/**
+ * Longest question POST /api/chat accepts; a question, not a document
+ */
+export const CHAT_QUESTION_MAX_LENGTH = 1000;
+
+/**
+ * Longest category name POST /api/chat accepts
+ */
+export const CHAT_CATEGORY_MAX_LENGTH = 100;
+
+/**
+ * Output limit of an answer: a few steps with citations for each of up to TOP_K fragments
+ */
+export const CHAT_ANSWER_MAX_TOKENS = 1024;
+
+/**
+ * Timeout of the answer call; a cold local model takes a while to load before the first token
+ */
+export const CHAT_ANSWER_TIMEOUT_MS = 120_000;
+
+/**
+ * Language of the "not found" answer when the language of the question is unknown or has no translation.
+ * The phrase is never translated by a model: below the threshold the LLM is not called at all
+ */
+export const GUARDRAIL_FALLBACK_LANGUAGE = 'en';
+
+/**
+ * Directory of the static prompt files. Computed from the location of this file: src/constants.ts compiles to
+ * dist/constants.js and nest-cli copies src/prompts to dist/prompts — moving this file to another folder breaks it
+ */
+export const PROMPTS_DIRECTORY = path.resolve(__dirname, 'prompts');
 
 /**
  * File extensions and the format they are parsed as; the only list of supported files

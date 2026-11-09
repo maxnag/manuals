@@ -36,7 +36,33 @@ describe('LanguageDetectorService (unit)', () => {
     expect(languageDetectorService.detect(text)).toBeNull();
   });
 
-  it('refuses to work before the module is initialised', () => {
-    expect(() => new LanguageDetectorService().detect('Hello world')).toThrow(/onModuleInit/);
+  describe('rank()', () => {
+    it('lists the candidate languages best first, the best one being what detect() returns', () => {
+      const ranking = languageDetectorService.rank('Как включить блокировку от детей?');
+
+      expect(ranking[0]?.language).toBe(languageDetectorService.detect('Как включить блокировку от детей?'));
+      expect(ranking.length).toBeGreaterThan(1);
+      expect(ranking.map(candidate => candidate.score)).toEqual([...ranking.map(candidate => candidate.score)].sort((a, b) => b - a));
+    });
+
+    it('shows the near tie of a one-word question: the right language is within 0.02 of the best, not first', () => {
+      const ranking = languageDetectorService.rank('пиролиз');
+      const best = ranking[0]?.score ?? 0;
+      const ru = ranking.find(candidate => candidate.language === 'ru');
+
+      expect(ranking[0]?.language).not.toBe('ru');
+      expect(best - (ru?.score ?? 0)).toBeLessThanOrEqual(0.02);
+    });
+
+    it('is empty for a text with too few letters', () => {
+      expect(languageDetectorService.rank('E-5?')).toEqual([]);
+    });
+  });
+
+  it.each([
+    ['detect', (service: LanguageDetectorService) => service.detect('E')],
+    ['rank', (service: LanguageDetectorService) => service.rank('Hello world')]
+  ])('%s() refuses to work before the module is initialised, even for a short text', (_method, call) => {
+    expect(() => call(new LanguageDetectorService())).toThrow(/onModuleInit/);
   });
 });

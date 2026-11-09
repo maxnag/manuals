@@ -1,12 +1,13 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
 
 import { LANGUAGE_DETECTION_MIN_LETTERS } from '../../../constants';
+import { ILanguageScore } from '../interfaces/language-score.interface';
 
 /**
  * The part of the eld detector this service uses
  */
 interface IEldDetector {
-  detect(text: string): { readonly language: string };
+  detect(text: string): { readonly language: string; getScores(): Record<string, number> };
 }
 
 /**
@@ -43,19 +44,64 @@ export class LanguageDetectorService implements OnModuleInit {
    * @returns {string | null}
    */
   detect(text: string): string | null {
-    if (this.detector === null) {
-      throw new Error('LanguageDetectorService is used before onModuleInit()');
+    const detector = this.ready();
+    const letters = this.lettersOf(text);
+
+    return letters === null ? null : detector.detect(letters).language || null;
+  }
+
+  /**
+   * Every candidate language of a text, best first; empty when the text has too few letters to tell.
+   * On one- or two-word texts the right language is often a near tie with a neighbour (ru / bg, en / es) —
+   * the caller can break such ties with what it knows about the context
+   *
+   * @param {string} text
+   *
+   * @throws {Error} If called before the module is initialised
+   *
+   * @returns {ILanguageScore[]}
+   */
+  rank(text: string): ILanguageScore[] {
+    const detector = this.ready();
+    const letters = this.lettersOf(text);
+
+    if (letters === null) {
+      return [];
     }
 
+    return Object.entries(detector.detect(letters).getScores())
+      .map(([language, score]) => ({ language, score }))
+      .sort((a, b) => b.score - a.score);
+  }
+
+  /**
+   * The letters of a text separated by single spaces; null when there are too few to tell the language
+   *
+   * @param {string} text
+   *
+   * @returns {string | null}
+   */
+  private lettersOf(text: string): string | null {
     const letters = text
       .replaceAll(/[^\p{L}\s]/gu, ' ')
       .replaceAll(/\s+/g, ' ')
       .trim();
 
-    if (letters.replaceAll(' ', '').length < LANGUAGE_DETECTION_MIN_LETTERS) {
-      return null;
+    return letters.replaceAll(' ', '').length < LANGUAGE_DETECTION_MIN_LETTERS ? null : letters;
+  }
+
+  /**
+   * The loaded detector
+   *
+   * @throws {Error} If called before the module is initialised
+   *
+   * @returns {IEldDetector}
+   */
+  private ready(): IEldDetector {
+    if (this.detector === null) {
+      throw new Error('LanguageDetectorService is used before onModuleInit()');
     }
 
-    return this.detector.detect(letters).language || null;
+    return this.detector;
   }
 }
