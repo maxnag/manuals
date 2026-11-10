@@ -6,7 +6,6 @@ import { NextRequest } from 'next/server';
 import { DELETE, GET, POST } from './route';
 
 const API = 'http://api.test/api';
-const NEW_SESSION = { token: 'new-token', workspace_id: 'workspace-2', expires_at: '2030-01-02T03:04:05.000Z' };
 
 /**
  * Route context of the catch-all segment
@@ -48,7 +47,7 @@ const browserRequest = (url: string, { method, headers = {}, body, cookie }: IBr
 const urlOf = (input: string | URL | Request): string => (input instanceof Request ? input.url : input.toString());
 
 /**
- * Fake API: sessions are always opened, every other call is answered by the handler
+ * Fake API: every call is answered by the handler
  *
  * @param {(url: string, init: RequestInit) => Response} answer
  *
@@ -58,29 +57,18 @@ const fakeAPI = (answer: (url: string, init: RequestInit) => Response): jest.Spi
   jest.spyOn(globalThis, 'fetch').mockImplementation((input, init = {}) => {
     const url = urlOf(input);
 
-    return Promise.resolve(url === `${API}/sessions` ? Response.json(NEW_SESSION) : answer(url, init));
+    return Promise.resolve(answer(url, init));
   });
 
 /**
- * Calls the fake API received, sessions excluded
+ * Calls the fake API received
  *
  * @param {jest.SpiedFunction<typeof fetch>} fetchSpy
  *
  * @returns {Array<[string, RequestInit]>}
  */
 const apiCalls = (fetchSpy: jest.SpiedFunction<typeof fetch>): [string, RequestInit][] =>
-  fetchSpy.mock.calls
-    .map(([input, init]) => [urlOf(input), init ?? {}] as [string, RequestInit])
-    .filter(([url]) => url !== `${API}/sessions`);
-
-/**
- * Authorization header of a forwarded call
- *
- * @param {RequestInit} init
- *
- * @returns {string | null}
- */
-const authorization = (init: RequestInit): string | null => new Headers(init.headers).get('authorization');
+  fetchSpy.mock.calls.map(([input, init]) => [urlOf(input), init ?? {}] as [string, RequestInit]);
 
 describe('BFF /api/[...path] (unit)', () => {
   beforeEach(() => {
@@ -190,7 +178,7 @@ describe('BFF /api/[...path] (unit)', () => {
   });
 
   describe('session', () => {
-    it('keeps the existing session: no new session, no new cookie', async () => {
+    it('keeps the existing session: no new cookie', async () => {
       const fetchSpy = fakeAPI(() => Response.json([]));
 
       const response = await GET(browserRequest('/api/documents', { cookie: 'manuals_session=token' }), context('documents'));
@@ -198,40 +186,26 @@ describe('BFF /api/[...path] (unit)', () => {
       expect(fetchSpy).toHaveBeenCalledTimes(1);
       expect(response.cookies.get('manuals_session')).toBeUndefined();
     });
+  });
 
-    it('opens a session when the browser has no cookie and sets it on the response', async () => {
-      const fetchSpy = fakeAPI(() => Response.json([]));
-
-      const response = await GET(browserRequest('/api/documents'), context('documents'));
-
-      expect(authorization(apiCalls(fetchSpy)[0]?.[1] ?? {})).toBe('Bearer new-token');
-      expect(response.cookies.get('manuals_session')).toEqual(expect.objectContaining({ value: 'new-token', httpOnly: true }));
-    });
-
-    it('replaces a rejected token with a new session and repeats the call once, body included', async () => {
-      const fetchSpy = fakeAPI((_url, init) =>
-        authorization(init) === 'Bearer stale' ? Response.json({ statusCode: 401 }, { status: 401 }) : Response.json({ answer: 'ok' })
-      );
-
-      const response = await POST(
-        browserRequest('/api/chat', { method: 'POST', cookie: 'manuals_session=stale', body: '{"question":"q"}' }),
-        context('chat')
-      );
-      const calls = apiCalls(fetchSpy);
-
-      expect(response.status).toBe(200);
-      expect(calls.map(([, init]) => authorization(init))).toEqual(['Bearer stale', 'Bearer new-token']);
-      expect(new TextDecoder().decode(calls[1]?.[1].body as ArrayBuffer)).toBe('{"question":"q"}');
-      expect(response.cookies.get('manuals_session')?.value).toBe('new-token');
-    });
-
-    it('does not retry when the 401 comes for a session it has just opened', async () => {
-      const fetchSpy = fakeAPI(() => Response.json({ statusCode: 401 }, { status: 401 }));
+  describe('without a valid session', () => {
+    it('refuses a call without a cookie with 401 invalid_session, without calling the API', async () => {
+      const fetchSpy = jest.spyOn(globalThis, 'fetch');
 
       const response = await GET(browserRequest('/api/documents'), context('documents'));
 
       expect(response.status).toBe(401);
-      expect(apiCalls(fetchSpy)).toHaveLength(1);
+      await expect(response.json()).resolves.toEqual({ statusCode: 401, code: 'invalid_session', message: 'Sign in first' });
+      expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
+    it('passes the API 401 on and removes the cookie', async () => {
+      fakeAPI(() => Response.json({ statusCode: 401, code: 'invalid_session' }, { status: 401 }));
+
+      const response = await GET(browserRequest('/api/documents', { cookie: 'manuals_session=revoked' }), context('documents'));
+
+      expect(response.status).toBe(401);
+      expect(response.cookies.get('manuals_session')?.value).toBe('');
     });
   });
 
@@ -245,15 +219,6 @@ describe('BFF /api/[...path] (unit)', () => {
       expect(response.status).toBe(502);
       await expect(response.json()).resolves.toEqual({ statusCode: 502, message: 'The API is unavailable' });
       expect(warnSpy).toHaveBeenCalledWith('API call failed: GET /documents: fetch failed');
-    });
-
-    it('answers 502 when no session can be opened', async () => {
-      jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 500 }));
-      jest.spyOn(console, 'warn').mockImplementation(() => undefined);
-
-      const response = await GET(browserRequest('/api/documents'), context('documents'));
-
-      expect(response.status).toBe(502);
     });
   });
 });

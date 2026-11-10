@@ -19,6 +19,21 @@ export const AUTH_TOKEN_TYPE = 'Bearer';
 export const AUTH_SECONDS_PER_DAY = 86_400;
 
 /**
+ * Failed sign-ins of one email before it is locked: enough for typos, far too few to guess a password
+ */
+export const AUTH_LOGIN_MAX_FAILURES = 10;
+
+/**
+ * How long failed sign-ins of an email are counted, and how long it stays locked after the last of them
+ */
+export const AUTH_LOGIN_LOCK_SECONDS = 15 * 60;
+
+/**
+ * Redis key prefix of the failed sign-in counters; the key ends with the sha256 of the email, so Redis holds no addresses
+ */
+export const AUTH_LOGIN_FAILURES_KEY_PREFIX = 'auth:login-failures:';
+
+/**
  * DI token of the active IFileStorage
  */
 export const FILE_STORAGE = 'FILE_STORAGE';

@@ -4,11 +4,11 @@ import { SessionKindEnum } from '@manuals/shared';
 
 /**
  * Who makes the request and which workspace it may touch. Controllers depend only on this: how it was established
- * (an anonymous session token today, a user account or an external identity provider later) is the guard's business
+ * (email and password, or an external identity provider) is the guard's business
  */
 export interface IAuthContext {
   /**
-   * Session subject: the workspace for an anonymous session, the user for an account
+   * Session subject: the user id
    *
    * @var {string}
    */

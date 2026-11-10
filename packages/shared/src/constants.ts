@@ -17,3 +17,23 @@ export const CHAT_QUESTION_MAX_LENGTH = 1000;
  * Longest category name the API accepts, in a question or an upload
  */
 export const CHAT_CATEGORY_MAX_LENGTH = 100;
+
+/**
+ * Longest email accepted: the limit of RFC 5321 for a forward path
+ */
+export const AUTH_EMAIL_MAX_LENGTH = 254;
+
+/**
+ * Shortest password accepted: the NIST SP 800-63B minimum for a password chosen by the user
+ */
+export const AUTH_PASSWORD_MIN_LENGTH = 8;
+
+/**
+ * Longest password accepted: long enough for passphrases and password managers, short enough that hashing it is cheap
+ */
+export const AUTH_PASSWORD_MAX_LENGTH = 128;
+
+/**
+ * Longest first or last name accepted
+ */
+export const AUTH_NAME_MAX_LENGTH = 100;

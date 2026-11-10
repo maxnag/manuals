@@ -3,14 +3,18 @@ import { ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
 
 import { EnvType } from '../config/helpers/env.helper';
-import { SessionsController } from './controllers/sessions.controller';
+import { AuthController } from './controllers/auth.controller';
 import { WorkspaceGuard } from './guards/workspace.guard';
-import { WorkspaceRepository } from './repositories/workspace.repository';
+import { UserRepository } from './repositories/user.repository';
+import { AuthService } from './services/auth.service';
+import { LoginThrottleService } from './services/login-throttle.service';
+import { PasswordService } from './services/password.service';
 import { SessionService } from './services/session.service';
 
 /**
- * Auth module: sessions and the guard that scopes a request to its workspace. Import it in every module whose
- * controllers use WorkspaceGuard. The algorithm is pinned on both sides, so a token cannot choose how it is verified
+ * Auth module: accounts, session tokens and the guard that scopes a request to its workspace. Import it in every
+ * module whose controllers use WorkspaceGuard. The algorithm is pinned on both sides, so a token cannot choose how
+ * it is verified
  */
 @Module({
   imports: [
@@ -23,8 +27,8 @@ import { SessionService } from './services/session.service';
       })
     })
   ],
-  controllers: [SessionsController],
-  providers: [SessionService, WorkspaceRepository, WorkspaceGuard],
+  controllers: [AuthController],
+  providers: [AuthService, SessionService, PasswordService, LoginThrottleService, UserRepository, WorkspaceGuard],
   exports: [SessionService, WorkspaceGuard]
 })
 export class AuthModule {}

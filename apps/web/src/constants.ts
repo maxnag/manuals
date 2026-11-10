@@ -14,7 +14,33 @@ export const API_PATH_PREFIX = '/api';
 export const SESSION_COOKIE_NAME = 'manuals_session';
 
 /**
- * API resources the browser may reach through the BFF; sessions and health stay server-side
+ * Page a visitor without a session is sent to
+ */
+export const AUTH_LOGIN_PATH = '/login';
+
+/**
+ * Registration page
+ */
+export const AUTH_REGISTER_PATH = '/register';
+
+/**
+ * Page a signed-in user lands on after signing in, and when opening a sign-in page while signed in
+ */
+export const AUTH_HOME_PATH = '/';
+
+/**
+ * Pages that work without a session; every other page sends a visitor without one to AUTH_LOGIN_PATH
+ */
+export const AUTH_PUBLIC_PATHS: ReadonlySet<string> = new Set([AUTH_LOGIN_PATH, AUTH_REGISTER_PATH]);
+
+/**
+ * Share of the token lifetime after which a page visit renews it: an active user is never signed out,
+ * and a renewal happens at most once per half-life, not on every page
+ */
+export const AUTH_REFRESH_AFTER_SHARE = 0.5;
+
+/**
+ * API resources the browser may reach through the BFF; auth has its own routes that set the cookie, health stays server-side
  */
 export const BFF_RESOURCES: ReadonlySet<string> = new Set(['documents', 'chat', 'categories']);
 

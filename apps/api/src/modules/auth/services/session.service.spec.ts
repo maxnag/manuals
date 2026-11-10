@@ -1,0 +1,87 @@
+import { createMock } from '@golevelup/ts-jest';
+import { UnauthorizedException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { JwtModule, JwtService } from '@nestjs/jwt';
+import { Test, TestingModule } from '@nestjs/testing';
+
+import { SessionKindEnum } from '@manuals/shared';
+
+import { SessionService } from './session.service';
+
+const SECRET = 'a-unit-test-secret-of-at-least-thirty-two-characters';
+const USER_ID = '3f2b8c1e-0000-4000-8000-000000000001';
+const WORKSPACE_ID = '3f2b8c1e-0000-4000-8000-000000000002';
+const TTL_DAYS = 30;
+
+describe('SessionService (unit)', () => {
+  let moduleFixture: TestingModule;
+  let sessionService: SessionService;
+  let jwtService: JwtService;
+
+  beforeEach(async () => {
+    const configService = createMock<ConfigService>();
+
+    jest.spyOn(configService, 'get').mockImplementation((key: string) => (key === 'AUTH_SESSION_TTL_DAYS' ? TTL_DAYS : undefined));
+
+    moduleFixture = await Test.createTestingModule({
+      imports: [JwtModule.register({ secret: SECRET, signOptions: { algorithm: 'HS256' }, verifyOptions: { algorithms: ['HS256'] } })],
+      providers: [SessionService, { provide: ConfigService, useValue: configService }]
+    }).compile();
+
+    sessionService = moduleFixture.get<SessionService>(SessionService);
+    jwtService = moduleFixture.get<JwtService>(JwtService);
+  });
+
+  afterEach(async () => {
+    jest.restoreAllMocks();
+    await moduleFixture.close();
+  });
+
+  it('should be defined', () => {
+    expect(sessionService).toBeDefined();
+  });
+
+  describe('issue()', () => {
+    it('signs a user token for the workspace, valid for AUTH_SESSION_TTL_DAYS', async () => {
+      const { token, expiresAt } = await sessionService.issue(USER_ID, WORKSPACE_ID);
+      const claims = jwtService.decode<{ sub: string; workspace_id: string; kind: string; iat: number; exp: number }>(token);
+
+      expect(claims).toEqual(expect.objectContaining({ sub: USER_ID, workspace_id: WORKSPACE_ID, kind: SessionKindEnum.USER }));
+      expect(claims.exp - claims.iat).toBe(TTL_DAYS * 86_400);
+      expect(expiresAt).toBe(new Date(claims.exp * 1000).toISOString());
+    });
+
+    it('issues a token that verify() turns back into the auth context', async () => {
+      const { token } = await sessionService.issue(USER_ID, WORKSPACE_ID);
+
+      await expect(sessionService.verify(token)).resolves.toEqual({
+        subject: USER_ID,
+        workspaceId: WORKSPACE_ID,
+        kind: SessionKindEnum.USER
+      });
+    });
+  });
+
+  describe('verify()', () => {
+    const sign = (payload: object, secret = SECRET, expiresIn = 3600): string =>
+      new JwtService({ secret, signOptions: { algorithm: 'HS256', expiresIn } }).sign(payload);
+
+    it.each([
+      ['no token', undefined],
+      ['garbage', 'not.a.token'],
+      ['a token signed with another secret', sign({ sub: USER_ID, workspace_id: WORKSPACE_ID, kind: 'user' }, 'x'.repeat(40))],
+      ['an expired token', sign({ sub: USER_ID, workspace_id: WORKSPACE_ID, kind: 'user' }, SECRET, -10)],
+      [
+        'an anonymous session token, a kind that no longer exists',
+        sign({ sub: WORKSPACE_ID, workspace_id: WORKSPACE_ID, kind: 'anonymous' })
+      ],
+      ['a subject that is not a user id', sign({ sub: 'admin', workspace_id: WORKSPACE_ID, kind: 'user' })],
+      ['a token without a workspace', sign({ sub: USER_ID, kind: 'user' })]
+    ])('refuses %s with 401 invalid_session', async (_name, token) => {
+      const verification = sessionService.verify(token);
+
+      await expect(verification).rejects.toBeInstanceOf(UnauthorizedException);
+      await expect(verification).rejects.toMatchObject({ response: { code: 'invalid_session' } });
+    });
+  });
+});

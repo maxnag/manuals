@@ -193,4 +193,37 @@ describe('ChatPage (unit)', () => {
       'answer to first'
     ]);
   });
+
+  it('clears the chat: no button before the first question, then an empty history and the cursor in the question', async () => {
+    fakeAPI(question => Promise.resolve(response(`answer to ${question}`)));
+    renderPage();
+
+    await userEvent.type(await screen.findByRole('textbox'), 'first{Enter}');
+
+    await screen.findByText('answer to first');
+    await userEvent.click(screen.getByRole('button', { name: 'Clear chat' }));
+
+    expect(screen.queryAllByRole('article')).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: 'Clear chat' })).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox')).toHaveFocus();
+  });
+
+  it('shows no "Clear chat" on an empty chat, and does not clear while an answer is being written', async () => {
+    let finish = (_value: IChatResponse): void => undefined;
+
+    fakeAPI(() => new Promise(resolve => (finish = resolve)));
+    renderPage();
+
+    expect(await screen.findByRole('textbox')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Clear chat' })).not.toBeInTheDocument();
+
+    await userEvent.type(screen.getByRole('textbox'), 'E-5?{Enter}');
+
+    expect(screen.getByRole('button', { name: 'Clear chat' })).toBeDisabled();
+
+    finish(response('done'));
+
+    expect(await screen.findByText('done')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Clear chat' })).toBeEnabled();
+  });
 });

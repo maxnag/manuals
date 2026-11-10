@@ -2,6 +2,8 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 
+import { SignOutButton } from '../components/sign-out-button';
+import { getCurrentUser } from '../server/session';
 import './globals.css';
 
 /**
@@ -13,29 +15,41 @@ export const metadata: Metadata = {
 };
 
 /**
- * Page shell: header with navigation
+ * Page shell: header with navigation and the signed-in user; the sign-in pages get the bare header
  *
  * @param {{ children: ReactNode }} props
  *
- * @returns {ReactNode}
+ * @returns {Promise<ReactNode>}
  */
-const RootLayout = ({ children }: Readonly<{ children: ReactNode }>): ReactNode => (
-  <html lang="en">
-    <body>
-      <header className="border-b border-zinc-200 dark:border-zinc-800">
-        <nav className="mx-auto flex max-w-4xl items-center gap-6 px-4 py-3 text-sm">
-          <span className="font-semibold">Manuals</span>
-          <Link href="/" className="hover:underline">
-            Chat
-          </Link>
-          <Link href="/documents" className="hover:underline">
-            My manuals
-          </Link>
-        </nav>
-      </header>
-      <main className="mx-auto max-w-4xl px-4 py-6">{children}</main>
-    </body>
-  </html>
-);
+const RootLayout = async ({ children }: Readonly<{ children: ReactNode }>): Promise<ReactNode> => {
+  const user = await getCurrentUser();
+
+  return (
+    <html lang="en">
+      <body>
+        <header className="border-b border-zinc-200 dark:border-zinc-800">
+          <nav className="mx-auto flex max-w-4xl items-center gap-6 px-4 py-3 text-sm">
+            <span className="font-semibold">Manuals</span>
+            {user && (
+              <>
+                <Link href="/" className="hover:underline">
+                  Chat
+                </Link>
+                <Link href="/documents" className="hover:underline">
+                  My manuals
+                </Link>
+                <span className="ml-auto text-zinc-600 dark:text-zinc-400">
+                  {user.first_name} {user.last_name}
+                </span>
+                <SignOutButton />
+              </>
+            )}
+          </nav>
+        </header>
+        <main className="mx-auto max-w-4xl px-4 py-6">{children}</main>
+      </body>
+    </html>
+  );
+};
 
 export default RootLayout;

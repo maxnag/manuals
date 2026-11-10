@@ -1,24 +1,74 @@
 import { type NextRequest, NextResponse } from 'next/server';
 
-import { SESSION_COOKIE_NAME } from './constants';
-import { createSession, setSessionCookie } from './server/session';
+import { AUTH_HOME_PATH, AUTH_LOGIN_PATH, AUTH_PUBLIC_PATHS, SESSION_COOKIE_NAME } from './constants';
+import { clearSessionCookie, isRefreshDue, readTokenLifetime, refreshSession, setSessionCookie } from './server/session';
 
 /**
- * Opens an anonymous session on the first page visit. It runs on page navigation, not on API calls: a page fires its
- * first API calls in parallel, and creating the session lazily there would open several workspaces at once and keep
- * only the last one. When the API is down the page still renders; the BFF retries the session on the first API call.
+ * Sends the browser to another page, removing the session cookie when asked
+ *
+ * @param {NextRequest} request
+ * @param {string} path
+ * @param {boolean} clearCookie
+ *
+ * @returns {NextResponse}
+ */
+const redirectTo = (request: NextRequest, path: string, clearCookie = false): NextResponse => {
+  const response = NextResponse.redirect(new URL(path, request.url));
+
+  if (clearCookie) {
+    clearSessionCookie(response);
+  }
+
+  return response;
+};
+
+/**
+ * Gate of every page. Without a session only the sign-in pages open; with one they redirect home. A token past half
+ * of its lifetime is renewed here, so an active user is never signed out, while one absent longer than the whole
+ * lifetime signs in again: an expired token is never renewed. It runs on page navigation only; API calls go through
+ * the BFF, which passes the API's 401 on
  *
  * @param {NextRequest} request
  *
  * @returns {Promise<NextResponse>}
  */
 export const proxy = async (request: NextRequest): Promise<NextResponse> => {
-  if (request.cookies.has(SESSION_COOKIE_NAME)) {
+  const isPublic = AUTH_PUBLIC_PATHS.has(request.nextUrl.pathname);
+  const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
+
+  if (!token) {
+    return isPublic ? NextResponse.next() : redirectTo(request, AUTH_LOGIN_PATH);
+  }
+
+  const lifetime = readTokenLifetime(token);
+  const nowSeconds = Date.now() / 1000;
+
+  if (!lifetime || lifetime.exp <= nowSeconds) {
+    if (isPublic) {
+      const response = NextResponse.next();
+
+      clearSessionCookie(response);
+
+      return response;
+    }
+
+    return redirectTo(request, AUTH_LOGIN_PATH, true);
+  }
+
+  if (isPublic) {
+    return redirectTo(request, AUTH_HOME_PATH);
+  }
+
+  if (!isRefreshDue(lifetime, nowSeconds)) {
     return NextResponse.next();
   }
 
   try {
-    const session = await createSession();
+    const session = await refreshSession(token);
+
+    if (!session) {
+      return redirectTo(request, AUTH_LOGIN_PATH, true);
+    }
 
     request.cookies.set(SESSION_COOKIE_NAME, session.token);
 
@@ -28,7 +78,7 @@ export const proxy = async (request: NextRequest): Promise<NextResponse> => {
 
     return response;
   } catch (error) {
-    console.warn(`Session was not created: ${error instanceof Error ? error.message : String(error)}`);
+    console.warn(`Session was not renewed: ${error instanceof Error ? error.message : String(error)}`);
 
     return NextResponse.next();
   }

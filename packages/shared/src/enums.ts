@@ -133,7 +133,19 @@ export enum APIErrorCodeEnum {
   /**
    * The bearer token is missing, malformed, forged or expired
    */
-  INVALID_SESSION = 'invalid_session'
+  INVALID_SESSION = 'invalid_session',
+  /**
+   * Registration with an email that already has an account
+   */
+  EMAIL_TAKEN = 'email_taken',
+  /**
+   * Sign-in with an unknown email or a wrong password; which of the two is never told
+   */
+  INVALID_CREDENTIALS = 'invalid_credentials',
+  /**
+   * Too many failed sign-ins for one email; it is locked for a while
+   */
+  TOO_MANY_ATTEMPTS = 'too_many_attempts'
 }
 
 /**
@@ -255,13 +267,13 @@ export enum EvalKindEnum {
 }
 
 /**
- * Who a session token belongs to; a new kind (a registered user, an external identity provider) is a new member
+ * Who a session token belongs to; a new kind (an external identity provider) is a new member
  */
 export enum SessionKindEnum {
   /**
-   * An anonymous visitor: the session is the workspace, nothing else identifies the user
+   * A user signed in with email and password; the token subject is the user id
    */
-  ANONYMOUS = 'anonymous'
+  USER = 'user'
 }
 
 /**

@@ -1,20 +1,20 @@
-import { HttpStatus, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import { HttpStatus, Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { z } from 'zod';
 
-import { APIErrorCodeEnum, ISessionResponse, SessionKindEnum } from '@manuals/shared';
+import { APIErrorCodeEnum, SessionKindEnum } from '@manuals/shared';
 
 import { AUTH_SECONDS_PER_DAY } from '../../../constants';
 import { EnvType } from '../../config/helpers/env.helper';
 import { IAuthContext } from '../interfaces/auth-context.interface';
-import { WorkspaceRepository } from '../repositories/workspace.repository';
+import { ISessionToken } from '../interfaces/session-token.interface';
 
 /**
  * Claims of a session token; a token signed by us but of another shape is rejected too
  */
 const TOKEN_CLAIMS = z.object({
-  sub: z.string().min(1),
+  sub: z.uuid(),
   workspace_id: z.uuid(),
   kind: z.enum(SessionKindEnum),
   exp: z.number()
@@ -26,39 +26,30 @@ const TOKEN_CLAIMS = z.object({
 @Injectable()
 export class SessionService {
   /**
-   * Logger
-   *
-   * @var {Logger}
-   */
-  private readonly logger = new Logger(SessionService.name);
-
-  /**
-   * @param {WorkspaceRepository} workspaceRepository
    * @param {JwtService} jwtService
    * @param {ConfigService<EnvType, true>} configService
    */
   constructor(
-    private readonly workspaceRepository: WorkspaceRepository,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService<EnvType, true>
   ) {}
 
   /**
-   * Creates an anonymous session: a new empty workspace and a token for it
+   * Issues a token for a user's workspace, valid for AUTH_SESSION_TTL_DAYS
    *
-   * @returns {Promise<ISessionResponse>}
+   * @param {string} userId
+   * @param {string} workspaceId
+   *
+   * @returns {Promise<ISessionToken>}
    */
-  async create(): Promise<ISessionResponse> {
-    const workspaceId = await this.workspaceRepository.create();
+  async issue(userId: string, workspaceId: string): Promise<ISessionToken> {
     const token = await this.jwtService.signAsync(
-      { workspace_id: workspaceId, kind: SessionKindEnum.ANONYMOUS },
-      { subject: workspaceId, expiresIn: this.configService.get('AUTH_SESSION_TTL_DAYS', { infer: true }) * AUTH_SECONDS_PER_DAY }
+      { workspace_id: workspaceId, kind: SessionKindEnum.USER },
+      { subject: userId, expiresIn: this.configService.get('AUTH_SESSION_TTL_DAYS', { infer: true }) * AUTH_SECONDS_PER_DAY }
     );
     const { exp } = TOKEN_CLAIMS.parse(this.jwtService.decode(token));
 
-    this.logger.log({ message: 'Anonymous session created', workspace_id: workspaceId });
-
-    return { token, workspace_id: workspaceId, expires_at: new Date(exp * 1000).toISOString() };
+    return { token, expiresAt: new Date(exp * 1000).toISOString() };
   }
 
   /**
@@ -85,7 +76,7 @@ export class SessionService {
       throw new UnauthorizedException({
         statusCode: HttpStatus.UNAUTHORIZED,
         code: APIErrorCodeEnum.INVALID_SESSION,
-        message: 'Missing, invalid or expired session token: create one with POST /api/sessions'
+        message: 'Missing, invalid or expired session token: sign in with POST /api/auth/login'
       });
     }
 

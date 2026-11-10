@@ -1,6 +1,6 @@
 import { type NextRequest, NextResponse } from 'next/server';
 
-import type { ISessionResponse } from '@manuals/shared';
+import { APIErrorCodeEnum } from '@manuals/shared';
 
 import {
   BFF_FORWARDED_REQUEST_HEADERS,
@@ -10,7 +10,7 @@ import {
   SESSION_COOKIE_NAME
 } from '../../../constants';
 import { apiURL } from '../../../server/api';
-import { createSession, setSessionCookie } from '../../../server/session';
+import { clearSessionCookie } from '../../../server/session';
 
 /**
  * One path segment: a resource name or a UUID; anything else (dots, slashes, encoded characters) is refused
@@ -18,7 +18,7 @@ import { createSession, setSessionCookie } from '../../../server/session';
 const PATH_SEGMENT = /^[\w-]+$/;
 
 /**
- * A request as the BFF forwards it: the body is read once, so a retry can send it again
+ * A request as the BFF forwards it
  */
 interface IForwardedRequest {
   readonly url: string;
@@ -61,15 +61,17 @@ const forward = (request: IForwardedRequest, token: string): Promise<Response> =
  *
  * @param {number} status
  * @param {string} message
+ * @param {APIErrorCodeEnum} code
  *
  * @returns {NextResponse}
  */
-const errorResponse = (status: number, message: string): NextResponse => NextResponse.json({ statusCode: status, message }, { status });
+const errorResponse = (status: number, message: string, code?: APIErrorCodeEnum): NextResponse =>
+  NextResponse.json({ statusCode: status, ...(code && { code }), message }, { status });
 
 /**
  * Backend-for-frontend: forwards a browser call to the API, adding the token from the httpOnly cookie, so the token
- * never reaches browser JavaScript. Without a cookie, or when the API rejects the token (expired, or signed with
- * another secret), a new session is opened and the call is repeated once.
+ * never reaches browser JavaScript. Without a cookie the call is refused here; when the API rejects the token
+ * (expired, signed with another secret, account gone) its 401 is passed on and the cookie is removed.
  *
  * @param {NextRequest} request
  * @param {RouteContext<'/api/[...path]'>} context
@@ -81,6 +83,12 @@ const handle = async (request: NextRequest, context: RouteContext<'/api/[...path
 
   if (!isAllowedPath(path)) {
     return errorResponse(404, 'Not found');
+  }
+
+  const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
+
+  if (!token) {
+    return errorResponse(401, 'Sign in first', APIErrorCodeEnum.INVALID_SESSION);
   }
 
   const headers = new Headers();
@@ -101,15 +109,7 @@ const handle = async (request: NextRequest, context: RouteContext<'/api/[...path
   };
 
   try {
-    const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
-    let session: ISessionResponse | undefined = token ? undefined : await createSession();
-    let upstream = await forward(forwarded, token ?? session?.token ?? '');
-
-    if (upstream.status === 401 && !session) {
-      session = await createSession();
-      upstream = await forward(forwarded, session.token);
-    }
-
+    const upstream = await forward(forwarded, token);
     const response = new NextResponse(upstream.body, { status: upstream.status });
 
     for (const name of BFF_FORWARDED_RESPONSE_HEADERS) {
@@ -120,8 +120,8 @@ const handle = async (request: NextRequest, context: RouteContext<'/api/[...path
       }
     }
 
-    if (session) {
-      setSessionCookie(response, session);
+    if (upstream.status === 401) {
+      clearSessionCookie(response);
     }
 
     return response;

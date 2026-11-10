@@ -5,15 +5,19 @@ import { ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Queue } from 'bullmq';
+import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { App } from 'supertest/types';
 
-import { DocumentStatusEnum, IDocument, ISessionResponse } from '@manuals/shared';
+import { DocumentStatusEnum, IAuthResponse, IDocument } from '@manuals/shared';
 
 import { EMBEDDING_PROVIDER, FILE_STORAGE, INGESTION_QUEUE } from '../src/constants';
-import { SessionsController } from '../src/modules/auth/controllers/sessions.controller';
+import { AuthController } from '../src/modules/auth/controllers/auth.controller';
 import { WorkspaceGuard } from '../src/modules/auth/guards/workspace.guard';
-import { WorkspaceRepository } from '../src/modules/auth/repositories/workspace.repository';
+import { UserRepository } from '../src/modules/auth/repositories/user.repository';
+import { AuthService } from '../src/modules/auth/services/auth.service';
+import { LoginThrottleService } from '../src/modules/auth/services/login-throttle.service';
+import { PasswordService } from '../src/modules/auth/services/password.service';
 import { SessionService } from '../src/modules/auth/services/session.service';
 import { DatabaseService } from '../src/modules/database/services/database.service';
 import { DocumentsController } from '../src/modules/documents/controllers/documents.controller';
@@ -42,15 +46,19 @@ describe('Workspace isolation over HTTP (e2e, rag_test)', () => {
   let databaseService: DatabaseService;
   let documentRepository: DocumentRepository;
   let ingestionQueue: Queue;
-  const workspaceIds: string[] = [];
+  const userIds: string[] = [];
 
   const createSession = async (): Promise<{ workspaceId: string; auth: string }> => {
-    const response = await request(app.getHttpServer()).post('/api/sessions').expect(201);
-    const session = response.body as ISessionResponse;
+    const response = await request(app.getHttpServer())
+      .post('/api/auth/register')
+      .send({ email: `e2e-${randomUUID()}@example.com`, password: 'an e2e password', first_name: 'E2E', last_name: 'User' })
+      .expect(201);
+    const session = response.body as IAuthResponse;
+    const { rows } = await databaseService.query<{ id: string }>('SELECT id FROM workspaces WHERE user_id = $1', [session.user.id]);
 
-    workspaceIds.push(session.workspace_id);
+    userIds.push(session.user.id);
 
-    return { workspaceId: session.workspace_id, auth: `Bearer ${session.token}` };
+    return { workspaceId: rows[0]?.id as string, auth: `Bearer ${session.token}` };
   };
 
   const upload = async (auth: string, fileName = 'oven.pdf'): Promise<IDocument> => {
@@ -75,10 +83,12 @@ describe('Workspace isolation over HTTP (e2e, rag_test)', () => {
 
     moduleFixture = await Test.createTestingModule({
       imports: [JwtModule.register({ secret: JWT_SECRET, signOptions: { algorithm: 'HS256' }, verifyOptions: { algorithms: ['HS256'] } })],
-      controllers: [SessionsController, DocumentsController, CategoriesController],
+      controllers: [AuthController, DocumentsController, CategoriesController],
       providers: [
+        AuthService,
         SessionService,
-        WorkspaceRepository,
+        PasswordService,
+        UserRepository,
         WorkspaceGuard,
         DocumentsService,
         DocumentRepository,
@@ -86,6 +96,7 @@ describe('Workspace isolation over HTTP (e2e, rag_test)', () => {
         SearchRepository,
         DatabaseService,
         { provide: ConfigService, useValue: configService },
+        { provide: LoginThrottleService, useValue: createMock<LoginThrottleService>() },
         { provide: FILE_STORAGE, useValue: createMock<IFileStorage>() },
         { provide: getQueueToken(INGESTION_QUEUE), useValue: createMock<Queue>() },
         { provide: EMBEDDING_PROVIDER, useValue: createMock<IEmbeddingProvider>() }
@@ -103,7 +114,7 @@ describe('Workspace isolation over HTTP (e2e, rag_test)', () => {
   });
 
   afterAll(async () => {
-    await databaseService.query('DELETE FROM workspaces WHERE id = ANY($1::uuid[])', [workspaceIds]);
+    await databaseService.query('DELETE FROM users WHERE id = ANY($1::uuid[])', [userIds]);
     await app.close();
   });
 
@@ -161,6 +172,8 @@ describe('Workspace isolation over HTTP (e2e, rag_test)', () => {
     const document = await upload(session.auth);
 
     await documentRepository.updateStatus(session.workspaceId, document.id, DocumentStatusEnum.PROCESSING);
-    await request(app.getHttpServer()).delete(`/api/documents/${document.id}`).set('Authorization', session.auth).expect(409);
+    const response = await request(app.getHttpServer()).delete(`/api/documents/${document.id}`).set('Authorization', session.auth);
+
+    expect(response.status).toBe(409);
   });
 });

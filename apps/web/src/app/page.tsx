@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { type KeyboardEvent, type ReactNode, type SubmitEvent, useState } from 'react';
+import { type KeyboardEvent, type ReactNode, type SubmitEvent, useRef, useState } from 'react';
 import useSWR from 'swr';
 
 import { CHAT_QUESTION_MAX_LENGTH, type ICategory, type IChatRequest, type IChatResponse } from '@manuals/shared';
@@ -21,8 +21,8 @@ interface IExchange {
 }
 
 /**
- * Chat: a question about the session's manuals, optionally restricted to one category. Questions go one at a time;
- * the newest answer is on top. The history lives in the page and is gone on reload
+ * Chat: a question about the account's manuals, optionally restricted to one category. Questions go one at a time;
+ * the newest answer is on top. The history lives in the page: it is gone on reload, and "Clear chat" empties it
  *
  * @returns {ReactNode}
  */
@@ -31,6 +31,7 @@ const ChatPage = (): ReactNode => {
   const [question, setQuestion] = useState('');
   const [category, setCategory] = useState('');
   const [exchanges, setExchanges] = useState<readonly IExchange[]>([]);
+  const questionRef = useRef<HTMLTextAreaElement>(null);
   const asking = exchanges.some(exchange => !exchange.response && !exchange.error);
 
   const settle = (id: string, result: Pick<IExchange, 'response' | 'error'>): void =>
@@ -62,6 +63,11 @@ const ChatPage = (): ReactNode => {
     } catch (failure) {
       settle(id, { error: failure instanceof Error ? failure.message : 'The question could not be answered' });
     }
+  };
+
+  const clearChat = (): void => {
+    setExchanges([]);
+    questionRef.current?.focus();
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
@@ -104,6 +110,8 @@ const ChatPage = (): ReactNode => {
 
       <form onSubmit={event => void onSubmit(event)} className="space-y-2">
         <textarea
+          ref={questionRef}
+          aria-label="Question"
           required
           rows={3}
           maxLength={CHAT_QUESTION_MAX_LENGTH}
@@ -134,6 +142,15 @@ const ChatPage = (): ReactNode => {
             {asking ? 'Answering…' : 'Ask'}
           </button>
           <span className="text-xs text-zinc-500">Enter to ask, Shift+Enter for a new line</span>
+          {exchanges.length > 0 && (
+            <button
+              type="button"
+              disabled={asking}
+              onClick={clearChat}
+              className="ml-auto rounded border border-zinc-300 px-3 py-1.5 text-sm text-zinc-600 hover:bg-zinc-100 disabled:opacity-40 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800">
+              Clear chat
+            </button>
+          )}
         </div>
       </form>
 

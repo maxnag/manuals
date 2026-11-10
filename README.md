@@ -17,7 +17,8 @@ LangChain or LlamaIndex. Any LLM or embedding provider can be plugged in; local 
 - **Honest "not found".** When nothing in the manuals is similar enough, the model is not called at all. Guardrails
   catch error codes that no manual mentions, questions that fit several appliances (a clarifying question comes back)
   and answers that cite numbers or codes missing from the context.
-- **Private by default.** Every browser session gets its own workspace; every query is filtered by it.
+- **Private by default.** Every account gets its own workspace; every query is filtered by it. Sign-in is email and
+  password (argon2id); without an account only the sign-in pages open.
 - **Any provider.** OpenAI-compatible APIs (Ollama, OpenAI, DeepSeek, Gemini, any custom server) and Anthropic, with a
   fallback chain for chat: the next provider takes over when one is down, rate-limited or times out.
 - **Web app, HTTP API and MCP server** over the same services: upload and chat in the browser, Swagger for the API,
@@ -96,6 +97,7 @@ openssl rand -base64 48              # paste the output into AUTH_JWT_SECRET
 | What | Variables | When to change |
 |---|---|---|
 | **Session secret** | `AUTH_JWT_SECRET` | **Always** — the template value is public. At least 32 characters |
+| Session lifetime | `AUTH_SESSION_TTL_DAYS` | Days a user stays signed in without visiting; the web app renews the token after half of that (default 30) |
 | Chat model | `OLLAMA_CHAT_MODEL` | To use another local model than `qwen3.8:27b-mlx` (any model pulled into Ollama) |
 | Cloud chat providers | `CHAT_PROVIDERS`, `<PROVIDER>_API_KEY`, `<PROVIDER>_CHAT_MODEL` | Optional. A fallback chain, tried left to right, e.g. `CHAT_PROVIDERS=anthropic,ollama` with `ANTHROPIC_API_KEY` and `ANTHROPIC_CHAT_MODEL` |
 | Ports | `POSTGRES_PORT` + port in `DATABASE_URL`, `DATABASE_URL_TEST` | When 5432 is taken — both must match |
@@ -143,21 +145,23 @@ pnpm dev                             # API + web
 
 ### 6. Upload a manual and ask
 
-Open the web app → **My manuals** and drop a PDF. It is processed in the background; once its status is **Ready**, go
+Open the web app, create an account, then go to **My manuals** and drop a PDF. It is processed in the background; once its status is **Ready**, go
 to **Chat** and ask in any language. The answer comes in the language of the question, with citations
 `[file, p. N]`, its sources and similarity scores; **Show context** reveals every fragment the model was given.
-Every browser session gets its own private workspace. The same works over HTTP, see below.
+Every account has its own private workspace. The same works over HTTP, see below.
 
 To try the system without your own PDF, `pnpm ingest` indexes the sample manuals from
 [`fixtures/manuals`](fixtures/manuals) into a shared CLI workspace — the one the MCP server and `pnpm eval` use.
 
 ## Ask a question over HTTP
 
-Every request except `POST /api/sessions` needs an anonymous session token; each session has its own private workspace.
+Every request except registration and sign-in needs a session token; each account has its own private workspace.
 
 ```bash
 API=http://localhost:3001/api
-SESSION=$(curl -s -X POST $API/sessions)                       # { token, workspace_id, expires_at }
+SESSION=$(curl -s -X POST $API/auth/register -H 'Content-Type: application/json' \
+  -d '{"email": "jane@example.com", "password": "at least 8 chars", "first_name": "Jane", "last_name": "Doe"}')
+# { token, expires_at, user }; next time: POST $API/auth/login with { email, password }
 TOKEN=$(echo "$SESSION" | jq -r .token)
 
 curl -s -X POST $API/documents -H "Authorization: Bearer $TOKEN" \
@@ -170,6 +174,20 @@ curl -s -X POST $API/chat -H "Authorization: Bearer $TOKEN" -H 'Content-Type: ap
 
 The response holds the `answer`, its `sources` (file, page, section, language, score) and the `used_chunks`.
 The same endpoints can be tried in Swagger UI.
+
+### Accounts and sessions
+
+| Route | What it does |
+|---|---|
+| `POST /api/auth/register` | Creates an account with an empty workspace; `409 email_taken` if the email is used |
+| `POST /api/auth/login` | `401 invalid_credentials` for an unknown email or a wrong password alike; after 10 failures an email is locked for 15 minutes (`429 too_many_attempts`) |
+| `POST /api/auth/refresh` | Exchanges a still valid token for a new one; an expired token cannot be renewed |
+| `GET /api/auth/me` | The signed-in user and their `workspace_id` |
+
+The token is a stateless JWT (HS256). The web app keeps it in an httpOnly cookie that outlives the browser, and renews
+it on a page visit once half of its lifetime has passed, so an active user is never signed out. Signing out removes
+the cookie; the token itself stays valid until it expires. Not built: email confirmation and password reset (they
+need outgoing mail).
 
 ## MCP server (Claude Code)
 
@@ -190,9 +208,18 @@ Setup:
    (or check its state with `/mcp`).
 3. Ask about your appliance, e.g. "What does error E-5 on the oven mean?" — Claude calls `search_appliance_docs`.
 
-The server serves one workspace, set by `MCP_WORKSPACE_ID` in `.env`. For the manuals you uploaded, use the
-`workspace_id` returned by `POST /api/sessions` and reconnect the server (`/mcp`). By default it is the CLI workspace
-that `pnpm ingest` fills with the sample manuals.
+The server serves one workspace, set by `MCP_WORKSPACE_ID` in `.env`. It runs on your machine over stdio and never
+signs in, so the workspace is configuration rather than a session. By default it is the CLI workspace that
+`pnpm ingest` fills with the sample manuals. To search the manuals of your account, take its `workspace_id`:
+
+```bash
+TOKEN=$(curl -s -X POST http://localhost:3001/api/auth/login -H 'Content-Type: application/json' \
+  -d '{"email": "jane@example.com", "password": "…"}' | jq -r .token)
+curl -s http://localhost:3001/api/auth/me -H "Authorization: Bearer $TOKEN" | jq -r .workspace_id
+```
+
+put it into `MCP_WORKSPACE_ID` and reconnect the server (`/mcp`). Whoever can edit `.env` can point the server at any
+workspace: it is a local tool for the owner of the machine, not a way to share manuals.
 
 The server is started with `node` directly rather than a pnpm script: stdout carries only JSON-RPC messages, and the
 banner pnpm prints there would break the protocol. For the same reason all application logs go to stderr.
@@ -211,7 +238,7 @@ pnpm ingest -- --help     # index manuals from the command line
 
 ```
 apps/
-  api/        NestJS: ingestion, retrieval, generation, guardrails, sessions, uploads, eval, MCP
+  api/        NestJS: ingestion, retrieval, generation, guardrails, accounts, uploads, eval, MCP
   web/        Next.js: pages, backend-for-frontend (/api/*), session cookie
 packages/
   shared/     API contract shared by both apps: interfaces, enums, limits
@@ -221,7 +248,7 @@ eval/         eval questions
 
 ## What's next
 
-- Accounts that keep the anonymous workspace, shared workspaces
+- Email confirmation and password reset, shared workspaces
 - Hybrid search (PostgreSQL full-text + vectors) and a reranker, for codes that embeddings blur (`E-3` vs `E-5`)
 - Figures in PDFs described by a vision model, so control panels and labels become searchable
 - Follow-up questions with conversation history, streamed answers
