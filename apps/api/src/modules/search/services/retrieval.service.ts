@@ -1,0 +1,73 @@
+import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+
+import { GuardrailCodeEnum } from '@manuals/shared';
+
+import { extractErrorCodes } from '../../../helpers/error-code.helper';
+import { EnvType } from '../../config/helpers/env.helper';
+import { IQueryAnalysisRequest } from '../interfaces/query.interface';
+import { IRetrieval } from '../interfaces/retrieval.interface';
+import { IRankedChunk } from '../interfaces/search.interface';
+import { QueryAnalyzerService } from './query-analyzer.service';
+import { SearchService } from './search.service';
+
+/**
+ * Retrieval of a question, shared by every entry point (chat, MCP, eval): analysis → search → guardrails.
+ * The entry points differ only in what they do with the passages
+ */
+@Injectable()
+export class RetrievalService {
+  /**
+   * @param {QueryAnalyzerService} queryAnalyzerService
+   * @param {SearchService} searchService
+   * @param {ConfigService<EnvType, true>} configService
+   */
+  constructor(
+    private readonly queryAnalyzerService: QueryAnalyzerService,
+    private readonly searchService: SearchService,
+    private readonly configService: ConfigService<EnvType, true>
+  ) {}
+
+  /**
+   * Finds the passages that answer a question and checks whether they can answer it
+   *
+   * @param {IQueryAnalysisRequest} request
+   *
+   * @throws {Error} If the embedding provider or the database fails
+   *
+   * @returns {Promise<IRetrieval>}
+   */
+  async retrieve(request: IQueryAnalysisRequest): Promise<IRetrieval> {
+    const analyzed = await this.queryAnalyzerService.analyze(request);
+    const { chunks, maxScore } = await this.searchService.search({
+      workspaceId: request.workspaceId,
+      queries: analyzed.queries,
+      category: request.category,
+      preferredLanguage: analyzed.language ?? undefined
+    });
+    const guardrail = this.checkGuardrails(analyzed.question, chunks, maxScore);
+
+    return { analyzed, chunks, maxScore, ...(guardrail === undefined ? {} : { guardrail }) };
+  }
+
+  /**
+   * Guardrails that make answering from the passages pointless: the best one is below the similarity threshold
+   * of the embedding model, or the question names an error code no passage contains
+   *
+   * @param {string} question
+   * @param {IRankedChunk[]} chunks
+   * @param {number | null} maxScore
+   *
+   * @returns {GuardrailCodeEnum | undefined}
+   */
+  private checkGuardrails(question: string, chunks: readonly IRankedChunk[], maxScore: number | null): GuardrailCodeEnum | undefined {
+    if (maxScore === null || maxScore < this.configService.get('SCORE_THRESHOLD', { infer: true })) {
+      return GuardrailCodeEnum.LOW_SCORE;
+    }
+
+    const codes = extractErrorCodes(question);
+    const codeFound = chunks.some(chunk => extractErrorCodes(chunk.content).some(code => codes.includes(code)));
+
+    return codes.length > 0 && !codeFound ? GuardrailCodeEnum.UNKNOWN_CODE : undefined;
+  }
+}

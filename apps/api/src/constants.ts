@@ -338,3 +338,23 @@ export const EVAL_RESULTS_DIRECTORY = 'eval/results';
  * for the multilingual models in use (relevant fragments score ≈ 0.6–0.85, unrelated ones ≈ 0.2–0.45)
  */
 export const EVAL_CALIBRATION_THRESHOLDS: readonly number[] = [0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7];
+
+/**
+ * Name the MCP server reports to its clients
+ */
+export const MCP_SERVER_NAME = 'manuals';
+
+/**
+ * Version the MCP server reports to its clients
+ */
+export const MCP_SERVER_VERSION = '0.1.0';
+
+/**
+ * MCP tool that searches the manuals; the name comes from the assignment
+ */
+export const MCP_TOOL_SEARCH = 'search_appliance_docs';
+
+/**
+ * MCP tool that lists the categories of the manuals, so the model can pass an exact category to the search
+ */
+export const MCP_TOOL_CATEGORIES = 'list_categories';

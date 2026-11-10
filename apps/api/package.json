@@ -20,6 +20,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "1.1.0",
     "@manuals/shared": "workspace:*",
+    "@modelcontextprotocol/server": "2.4.0",
     "@nestjs/bullmq": "11.0.5",
     "@nestjs/common": "11.2.8",
     "@nestjs/config": "4.0.4",
@@ -78,6 +79,7 @@
       "!main.ts",
       "!ingest.ts",
       "!eval.ts",
+      "!mcp.ts",
       "!**/*.module.ts"
     ]
   }

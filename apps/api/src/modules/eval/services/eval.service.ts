@@ -9,8 +9,7 @@ import { EnvType } from '../../config/helpers/env.helper';
 import { LanguageDetectorService } from '../../language/services/language-detector.service';
 import { IChatProvider } from '../../providers/interfaces/chat-provider.interface';
 import type { IEmbeddingProvider } from '../../providers/interfaces/embedding-provider.interface';
-import { QueryAnalyzerService } from '../../search/services/query-analyzer.service';
-import { SearchService } from '../../search/services/search.service';
+import { RetrievalService } from '../../search/services/retrieval.service';
 import {
   checkCitations,
   classifyBehavior,
@@ -22,14 +21,13 @@ import {
 import { IEvalCase, IEvalCaseResult, IEvalConfig, IEvalOptions } from '../interfaces/eval.interface';
 
 /**
- * Runs eval questions through the same analysis, search and chat services the API uses
+ * Runs eval questions through the same retrieval and chat services the API uses
  * and checks retrieval and generation separately
  */
 @Injectable()
 export class EvalService {
   /**
-   * @param {QueryAnalyzerService} queryAnalyzerService
-   * @param {SearchService} searchService
+   * @param {RetrievalService} retrievalService
    * @param {ChatService} chatService
    * @param {LanguageDetectorService} languageDetectorService
    * @param {IEmbeddingProvider} embeddingProvider
@@ -37,8 +35,7 @@ export class EvalService {
    * @param {ConfigService<EnvType, true>} configService
    */
   constructor(
-    private readonly queryAnalyzerService: QueryAnalyzerService,
-    private readonly searchService: SearchService,
+    private readonly retrievalService: RetrievalService,
     private readonly chatService: ChatService,
     private readonly languageDetectorService: LanguageDetectorService,
     @Inject(EMBEDDING_PROVIDER) private readonly embeddingProvider: IEmbeddingProvider,
@@ -66,8 +63,8 @@ export class EvalService {
   }
 
   /**
-   * Evaluates one question. The search is repeated exactly as the chat runs it, to see the top-k even when a guardrail
-   * answers without it; the translation of the question is cached, so the repeat costs only the embedding
+   * Evaluates one question. Retrieval runs on its own first, to see the top-k even when a guardrail answers without it;
+   * the chat repeats it, but the translation of the question is cached, so the repeat costs only the embedding
    *
    * @param {IEvalCase} evalCase
    * @param {IEvalOptions} options
@@ -78,13 +75,7 @@ export class EvalService {
    */
   async evaluate(evalCase: IEvalCase, options: IEvalOptions): Promise<IEvalCaseResult> {
     const query = { workspaceId: options.workspaceId, question: evalCase.question, category: evalCase.category };
-    const analyzed = await this.queryAnalyzerService.analyze(query);
-    const { chunks, maxScore } = await this.searchService.search({
-      workspaceId: options.workspaceId,
-      queries: analyzed.queries,
-      category: evalCase.category,
-      preferredLanguage: analyzed.language ?? undefined
-    });
+    const { chunks, maxScore } = await this.retrievalService.retrieve(query);
     const retrieval = {
       id: evalCase.id,
       kind: evalCase.kind,

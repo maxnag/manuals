@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { ChatProviderEnum, EmbeddingProviderEnum, NodeEnvEnum, ReasoningEffortEnum, StorageDriverEnum } from '@manuals/shared';
 
-import { PGVECTOR_HNSW_MAX_DIMS } from '../../../constants';
+import { DEFAULT_WORKSPACE_ID, PGVECTOR_HNSW_MAX_DIMS } from '../../../constants';
 
 /**
  * Wraps a schema so that a blank value from a `.env` file (`KEY=`) counts as "not set"
@@ -80,7 +80,9 @@ const baseEnvSchema = z.object({
 
   TOP_K: z.coerce.number().int().min(1).max(50).default(5),
   SCORE_THRESHOLD: z.coerce.number().min(0).max(1).default(0.55),
-  DUPLICATE_SIMILARITY: z.coerce.number().min(0).max(1).default(0.86)
+  DUPLICATE_SIMILARITY: z.coerce.number().min(0).max(1).default(0.86),
+
+  MCP_WORKSPACE_ID: z.guid().default(DEFAULT_WORKSPACE_ID)
 });
 
 /**

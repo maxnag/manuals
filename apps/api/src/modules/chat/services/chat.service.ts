@@ -4,19 +4,17 @@ import { ConfigService } from '@nestjs/config';
 import { ChatMessageRoleEnum, GuardrailCodeEnum, IChatResponse } from '@manuals/shared';
 
 import { CHAT_ANSWER_MAX_TOKENS, CHAT_ANSWER_TIMEOUT_MS } from '../../../constants';
-import { extractErrorCodes } from '../../../helpers/error-code.helper';
 import { readPrompt } from '../../../helpers/prompt.helper';
 import { EnvType } from '../../config/helpers/env.helper';
 import { FallbackChatService } from '../../providers/services/fallback-chat.service';
 import { IAnalyzedQuery } from '../../search/interfaces/query.interface';
 import { IRankedChunk } from '../../search/interfaces/search.interface';
-import { QueryAnalyzerService } from '../../search/services/query-analyzer.service';
-import { SearchService } from '../../search/services/search.service';
+import { RetrievalService } from '../../search/services/retrieval.service';
 import { buildAnswerMessage, findUnsupportedCodes, isNotFound, notFoundAnswer, renderCitations, toSource } from '../helpers/answer.helper';
 import { IChatQuery } from '../interfaces/chat.interface';
 
 /**
- * Answers a question from the manuals: analysis → search → guardrails → generation → post-validation
+ * Answers a question from the manuals: retrieval (analysis → search → guardrails) → generation → post-validation
  */
 @Injectable()
 export class ChatService {
@@ -35,14 +33,12 @@ export class ChatService {
   private readonly prompt = readPrompt('answer.md');
 
   /**
-   * @param {QueryAnalyzerService} queryAnalyzerService
-   * @param {SearchService} searchService
+   * @param {RetrievalService} retrievalService
    * @param {FallbackChatService} fallbackChatService
    * @param {ConfigService<EnvType, true>} configService
    */
   constructor(
-    private readonly queryAnalyzerService: QueryAnalyzerService,
-    private readonly searchService: SearchService,
+    private readonly retrievalService: RetrievalService,
     private readonly fallbackChatService: FallbackChatService,
     private readonly configService: ConfigService<EnvType, true>
   ) {}
@@ -59,14 +55,7 @@ export class ChatService {
    */
   async ask(query: IChatQuery): Promise<IChatResponse> {
     const startedAt = performance.now();
-    const analyzed = await this.queryAnalyzerService.analyze(query);
-    const { chunks, maxScore } = await this.searchService.search({
-      workspaceId: query.workspaceId,
-      queries: analyzed.queries,
-      category: query.category,
-      preferredLanguage: analyzed.language ?? undefined
-    });
-    const guardrail = this.checkBeforeGeneration(analyzed, chunks, maxScore);
+    const { analyzed, chunks, maxScore, guardrail } = await this.retrievalService.retrieve(query);
     const response = guardrail === undefined ? await this.generate(analyzed, chunks, query.category) : this.notFound(analyzed, guardrail);
 
     this.logger.log({
@@ -82,30 +71,6 @@ export class ChatService {
     });
 
     return response;
-  }
-
-  /**
-   * Guardrails that make calling the model pointless
-   *
-   * @param {IAnalyzedQuery} analyzed
-   * @param {IRankedChunk[]} chunks
-   * @param {number | null} maxScore
-   *
-   * @returns {GuardrailCodeEnum | undefined}
-   */
-  private checkBeforeGeneration(
-    analyzed: IAnalyzedQuery,
-    chunks: readonly IRankedChunk[],
-    maxScore: number | null
-  ): GuardrailCodeEnum | undefined {
-    if (maxScore === null || maxScore < this.configService.get('SCORE_THRESHOLD', { infer: true })) {
-      return GuardrailCodeEnum.LOW_SCORE;
-    }
-
-    const codes = extractErrorCodes(analyzed.question);
-    const codeFound = chunks.some(chunk => extractErrorCodes(chunk.content).some(code => codes.includes(code)));
-
-    return codes.length > 0 && !codeFound ? GuardrailCodeEnum.UNKNOWN_CODE : undefined;
   }
 
   /**

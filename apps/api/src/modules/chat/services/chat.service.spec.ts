@@ -7,9 +7,8 @@ import { ChunkTypeEnum, GuardrailCodeEnum } from '@manuals/shared';
 
 import { ILLMResult } from '../../providers/interfaces/l-l-m-call.interface';
 import { FallbackChatService } from '../../providers/services/fallback-chat.service';
-import { IRankedChunk, ISearchResult } from '../../search/interfaces/search.interface';
-import { QueryAnalyzerService } from '../../search/services/query-analyzer.service';
-import { SearchService } from '../../search/services/search.service';
+import { IRankedChunk } from '../../search/interfaces/search.interface';
+import { RetrievalService } from '../../search/services/retrieval.service';
 import { ChatService } from './chat.service';
 
 const WORKSPACE_ID = '00000000-0000-0000-0000-000000000001';
@@ -46,38 +45,36 @@ const answer = (text: string): ILLMResult => ({
 describe('ChatService (unit)', () => {
   let moduleFixture: TestingModule;
   let service: ChatService;
-  let searchService: SearchService;
   let fallbackChatService: FallbackChatService;
 
   /**
-   * Analyses every question as Russian and returns the given search result
+   * Retrieves the given passages for every question, analysed as Russian
+   *
+   * @param {IRankedChunk[]} chunks
+   * @param {GuardrailCodeEnum} guardrail
    */
-  const given = (result: ISearchResult): void => {
-    jest
-      .spyOn(moduleFixture.get(QueryAnalyzerService), 'analyze')
-      .mockImplementation(({ question }) =>
-        Promise.resolve({ question, language: 'ru', documentLanguages: ['ru'], translations: [], queries: [question] })
-      );
-    jest.spyOn(searchService, 'search').mockResolvedValue(result);
+  const given = (chunks: readonly IRankedChunk[], guardrail?: GuardrailCodeEnum): void => {
+    jest.spyOn(moduleFixture.get(RetrievalService), 'retrieve').mockImplementation(({ question }) =>
+      Promise.resolve({
+        analyzed: { question, language: 'ru', documentLanguages: ['ru'], translations: [], queries: [question] },
+        chunks,
+        maxScore: chunks[0]?.score ?? null,
+        ...(guardrail === undefined ? {} : { guardrail })
+      })
+    );
   };
 
   beforeEach(async () => {
-    const configService = createMock<ConfigService>();
-
-    jest.spyOn(configService, 'get').mockImplementation((key: string) => (key === 'SCORE_THRESHOLD' ? 0.5 : undefined));
-
     moduleFixture = await Test.createTestingModule({
       providers: [
         ChatService,
-        { provide: QueryAnalyzerService, useValue: createMock<QueryAnalyzerService>() },
-        { provide: SearchService, useValue: createMock<SearchService>() },
+        { provide: RetrievalService, useValue: createMock<RetrievalService>() },
         { provide: FallbackChatService, useValue: createMock<FallbackChatService>() },
-        { provide: ConfigService, useValue: configService }
+        { provide: ConfigService, useValue: createMock<ConfigService>() }
       ]
     }).compile();
 
     service = moduleFixture.get(ChatService);
-    searchService = moduleFixture.get(SearchService);
     fallbackChatService = moduleFixture.get(FallbackChatService);
     jest.spyOn(Logger.prototype, 'log').mockImplementation();
     jest.spyOn(Logger.prototype, 'warn').mockImplementation();
@@ -93,35 +90,25 @@ describe('ChatService (unit)', () => {
   });
 
   describe('ask()', () => {
-    it.each([
-      [
-        'below the similarity threshold',
-        { chunks: [OVEN], maxScore: 0.49, candidateCount: 1 },
-        'Как долететь до Луны?',
-        GuardrailCodeEnum.LOW_SCORE
-      ],
-      ['with nothing found', { chunks: [], maxScore: null, candidateCount: 0 }, 'Вопрос', GuardrailCodeEnum.LOW_SCORE],
-      [
-        'for a code no fragment has',
-        { chunks: [OVEN], maxScore: 0.7, candidateCount: 1 },
-        'Духовка показывает E-7',
-        GuardrailCodeEnum.UNKNOWN_CODE
-      ]
-    ])('answers "not found" without calling the model %s', async (_case, result, question, guardrail) => {
-      given(result);
-      const generateSpy = jest.spyOn(fallbackChatService, 'generate');
+    it.each([GuardrailCodeEnum.LOW_SCORE, GuardrailCodeEnum.UNKNOWN_CODE])(
+      'answers "not found" without calling the model when retrieval fires %s',
+      async guardrail => {
+        given([OVEN], guardrail);
+        const generateSpy = jest.spyOn(fallbackChatService, 'generate');
 
-      await expect(service.ask({ workspaceId: WORKSPACE_ID, question })).resolves.toMatchObject({
-        answer: 'Не нашел в инструкции',
-        provider: null,
-        sources: [],
-        guardrail
-      });
-      expect(generateSpy).not.toHaveBeenCalled();
-    });
+        await expect(service.ask({ workspaceId: WORKSPACE_ID, question: 'Духовка показывает E-7' })).resolves.toMatchObject({
+          answer: 'Не нашел в инструкции',
+          provider: null,
+          sources: [],
+          used_chunks: [],
+          guardrail
+        });
+        expect(generateSpy).not.toHaveBeenCalled();
+      }
+    );
 
     it('answers with rendered citations, the cited sources and the category', async () => {
-      given({ chunks: [OVEN], maxScore: 0.7, candidateCount: 1 });
+      given([OVEN]);
       jest.spyOn(fallbackChatService, 'generate').mockResolvedValue(answer('Духовка: E-5 — датчик [1].'));
 
       const response = await service.ask({ workspaceId: WORKSPACE_ID, question: 'Духовка показывает Е-5' });
@@ -141,7 +128,7 @@ describe('ChatService (unit)', () => {
       ['a fragment that was not given', 'Датчик [3].'],
       ['a code that is not in the fragments', 'E-5 — датчик, E-9 — вентилятор [1].']
     ])('flags an answer that cites %s', async (_case, text) => {
-      given({ chunks: [OVEN], maxScore: 0.7, candidateCount: 1 });
+      given([OVEN]);
       jest.spyOn(fallbackChatService, 'generate').mockResolvedValue(answer(text));
 
       await expect(service.ask({ workspaceId: WORKSPACE_ID, question: 'Что значит E-5?' })).resolves.toMatchObject({
@@ -150,7 +137,7 @@ describe('ChatService (unit)', () => {
     });
 
     it('marks the model finding no answer in the fragments', async () => {
-      given({ chunks: [OVEN], maxScore: 0.7, candidateCount: 1 });
+      given([OVEN]);
       jest.spyOn(fallbackChatService, 'generate').mockResolvedValue(answer('Не нашел в инструкции.'));
 
       await expect(service.ask({ workspaceId: WORKSPACE_ID, question: 'Холодильник не морозит' })).resolves.toMatchObject({
