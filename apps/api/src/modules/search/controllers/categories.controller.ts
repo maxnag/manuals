@@ -1,15 +1,18 @@
-import { Controller, Get } from '@nestjs/common';
-import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Controller, Get, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags, ApiUnauthorizedResponse } from '@nestjs/swagger';
 
 import { ICategory } from '@manuals/shared';
 
-import { DEFAULT_WORKSPACE_ID } from '../../../constants';
+import { WorkspaceId } from '../../auth/decorators/workspace-id.decorator';
+import { WorkspaceGuard } from '../../auth/guards/workspace.guard';
 import { SearchService } from '../services/search.service';
 
 /**
  * Categories of the manuals
  */
 @ApiTags('categories')
+@ApiBearerAuth()
+@UseGuards(WorkspaceGuard)
 @Controller('categories')
 export class CategoriesController {
   /**
@@ -18,14 +21,17 @@ export class CategoriesController {
   constructor(private readonly searchService: SearchService) {}
 
   /**
-   * Categories of the manuals of the default workspace
+   * Categories of the manuals of the session's workspace
+   *
+   * @param {string} workspaceId
    *
    * @returns {Promise<ICategory[]>}
    */
   @Get()
   @ApiOperation({ summary: 'List categories', description: 'Categories of the ready manuals with their count and languages' })
   @ApiOkResponse({ description: 'Categories, alphabetically' })
-  gets(): Promise<ICategory[]> {
-    return this.searchService.listCategories(DEFAULT_WORKSPACE_ID);
+  @ApiUnauthorizedResponse({ description: 'Missing, invalid or expired session token (`code: invalid_session`)' })
+  gets(@WorkspaceId() workspaceId: string): Promise<ICategory[]> {
+    return this.searchService.listCategories(workspaceId);
   }
 }

@@ -5,6 +5,7 @@ import { validateEnv } from './env.helper';
 const minimalEnv = {
   DATABASE_URL: 'postgres://rag:rag@localhost:5432/rag',
   REDIS_URL: 'redis://localhost:6579',
+  AUTH_JWT_SECRET: 'a-test-secret-of-at-least-thirty-two-chars',
   EMBEDDING_PROVIDER: 'ollama',
   EMBEDDING_MODEL: 'qwen3-embedding:8b',
   EMBEDDING_DIMS: '1024',

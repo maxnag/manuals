@@ -11,6 +11,7 @@ import { EnvType } from './helpers/env.helper';
 const TEST_ENV: Record<string, string> = {
   DATABASE_URL: 'postgres://rag:rag@localhost:5432/rag_test',
   REDIS_URL: 'redis://localhost:6579',
+  AUTH_JWT_SECRET: 'a-test-secret-of-at-least-thirty-two-chars',
   EMBEDDING_PROVIDER: 'ollama',
   EMBEDDING_MODEL: 'qwen3-embedding:8b',
   EMBEDDING_DIMS: '1024',

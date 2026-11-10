@@ -14,6 +14,6 @@ import { PDFParserService } from './services/p-d-f-parser.service';
 @Module({
   imports: [LanguageModule, ProvidersModule],
   providers: [IngestionService, PDFParserService, MarkdownParserService, DocumentRepository, EmbeddingModelRepository],
-  exports: [IngestionService, EmbeddingModelRepository]
+  exports: [IngestionService, DocumentRepository, EmbeddingModelRepository]
 })
 export class IngestionModule {}

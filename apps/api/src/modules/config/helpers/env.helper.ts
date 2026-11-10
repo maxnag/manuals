@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { ChatProviderEnum, EmbeddingProviderEnum, NodeEnvEnum, ReasoningEffortEnum } from '@manuals/shared';
+import { ChatProviderEnum, EmbeddingProviderEnum, NodeEnvEnum, ReasoningEffortEnum, StorageDriverEnum } from '@manuals/shared';
 
 import { PGVECTOR_HNSW_MAX_DIMS } from '../../../constants';
 
@@ -39,6 +39,12 @@ const baseEnvSchema = z.object({
 
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/, error: 'must be a postgres:// URL' }),
   REDIS_URL: z.url({ protocol: /^rediss?$/, error: 'must be a redis:// URL' }),
+
+  AUTH_JWT_SECRET: z.string().min(32, 'must be at least 32 characters: openssl rand -base64 48'),
+  AUTH_SESSION_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(30),
+
+  STORAGE_DRIVER: z.enum(StorageDriverEnum).default(StorageDriverEnum.LOCAL),
+  STORAGE_LOCAL_DIRECTORY: z.string().min(1).default('storage/uploads'),
 
   EMBEDDING_PROVIDER: z.enum(EmbeddingProviderEnum),
   EMBEDDING_MODEL: z.string().min(1),

@@ -9,6 +9,52 @@ import { DocumentFormatEnum } from '@manuals/shared';
 export const DEFAULT_WORKSPACE_ID = '00000000-0000-0000-0000-000000000001';
 
 /**
+ * Scheme of the Authorization header: "Bearer <token>"
+ */
+export const AUTH_TOKEN_TYPE = 'Bearer';
+
+/**
+ * Seconds in a day: AUTH_SESSION_TTL_DAYS is configured in days, JWT expiry is set in seconds
+ */
+export const AUTH_SECONDS_PER_DAY = 86_400;
+
+/**
+ * DI token of the active IFileStorage
+ */
+export const FILE_STORAGE = 'FILE_STORAGE';
+
+/**
+ * Largest accepted upload: a long multilingual manual is 5–30 MB
+ */
+export const DOCUMENT_UPLOAD_MAX_BYTES = 50 * 1024 * 1024;
+
+/**
+ * First bytes of every PDF file; the type of an upload is checked by them, not by its name or Content-Type
+ */
+export const DOCUMENT_PDF_SIGNATURE = '%PDF-';
+
+/**
+ * Longest stored file name of an upload
+ */
+export const DOCUMENT_SOURCE_FILE_MAX_LENGTH = 200;
+
+/**
+ * BullMQ queue of uploaded documents waiting for ingestion
+ */
+export const INGESTION_QUEUE = 'ingestion';
+
+/**
+ * Attempts of an ingestion job. Only infrastructure failures (database, storage) are retried: the embedding client
+ * retries a busy provider itself, and a broken PDF fails the same way every time
+ */
+export const INGESTION_JOB_ATTEMPTS = 3;
+
+/**
+ * First retry delay of an ingestion job; doubles with each attempt
+ */
+export const INGESTION_JOB_BACKOFF_MS = 5_000;
+
+/**
  * DI token of the active IEmbeddingProvider
  */
 export const EMBEDDING_PROVIDER = 'EMBEDDING_PROVIDER';

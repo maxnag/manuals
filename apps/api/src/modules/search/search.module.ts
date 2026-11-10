@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 
+import { AuthModule } from '../auth/auth.module';
 import { LanguageModule } from '../language/language.module';
 import { ProvidersModule } from '../providers/providers.module';
 import { CategoriesController } from './controllers/categories.controller';
@@ -13,7 +14,7 @@ import { TranslationCacheService } from './services/translation-cache.service';
  * Search module: question analysis (language, translations) and retrieval of the chunks that answer it
  */
 @Module({
-  imports: [ProvidersModule, LanguageModule],
+  imports: [AuthModule, ProvidersModule, LanguageModule],
   controllers: [CategoriesController],
   providers: [SearchService, SearchRepository, QueryAnalyzerService, QueryTranslatorService, TranslationCacheService],
   exports: [SearchService, QueryAnalyzerService]

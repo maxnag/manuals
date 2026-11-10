@@ -1,0 +1,213 @@
+import { InjectQueue } from '@nestjs/bullmq';
+import {
+  BadRequestException,
+  ConflictException,
+  HttpStatus,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+  ServiceUnavailableException
+} from '@nestjs/common';
+import { Queue } from 'bullmq';
+
+import { DocumentStatusEnum, IDocument, IDocumentUpload } from '@manuals/shared';
+
+import {
+  DOCUMENT_PDF_SIGNATURE,
+  FILE_STORAGE,
+  INGESTION_JOB_ATTEMPTS,
+  INGESTION_JOB_BACKOFF_MS,
+  INGESTION_QUEUE
+} from '../../../constants';
+import { sha256 } from '../../../helpers/hash.helper';
+import { DocumentRepository } from '../../ingestion/repositories/document.repository';
+import type { IFileStorage } from '../../storage/interfaces/file-storage.interface';
+import { uploadFileName } from '../helpers/file-name.helper';
+import { documentStorageKey } from '../helpers/storage-key.helper';
+import { IIngestionJob } from '../interfaces/ingestion-job.interface';
+
+/**
+ * Uploaded manuals: accepts a file, stores it and queues it for ingestion
+ */
+@Injectable()
+export class DocumentsService {
+  /**
+   * Logger
+   *
+   * @var {Logger}
+   */
+  private readonly logger = new Logger(DocumentsService.name);
+
+  /**
+   * @param {DocumentRepository} documentRepository
+   * @param {IFileStorage} fileStorage
+   * @param {Queue<IIngestionJob>} ingestionQueue
+   */
+  constructor(
+    private readonly documentRepository: DocumentRepository,
+    @Inject(FILE_STORAGE) private readonly fileStorage: IFileStorage,
+    @InjectQueue(INGESTION_QUEUE) private readonly ingestionQueue: Queue<IIngestionJob>
+  ) {}
+
+  /**
+   * Accepts a PDF: a file the workspace already has is returned as is, anything else is stored and queued.
+   * A file of the same name becomes a new version of that document
+   *
+   * @param {string} workspaceId
+   * @param {Express.Multer.File | undefined} file
+   * @param {IDocumentUpload} upload
+   *
+   * @throws {BadRequestException} If there is no file or it is not a PDF
+   * @throws {ServiceUnavailableException} If the file cannot be stored or queued
+   *
+   * @returns {Promise<IDocument>}
+   */
+  async upload(workspaceId: string, file: Express.Multer.File | undefined, upload: IDocumentUpload): Promise<IDocument> {
+    if (file === undefined) {
+      throw new BadRequestException('A PDF is required in the "file" field');
+    }
+
+    if (file.buffer.subarray(0, DOCUMENT_PDF_SIGNATURE.length).toString('latin1') !== DOCUMENT_PDF_SIGNATURE) {
+      throw new BadRequestException('Only PDF files are accepted');
+    }
+
+    const fileHash = sha256(file.buffer);
+    const existing = await this.documentRepository.findByHash(workspaceId, fileHash);
+
+    if (existing !== null) {
+      this.logger.log({ message: 'Upload is a file the workspace already has', document_id: existing.id });
+
+      return existing;
+    }
+
+    const document = await this.documentRepository.createPending({
+      workspaceId,
+      sourceFile: uploadFileName(file.originalname),
+      title: upload.title ?? null,
+      category: upload.category,
+      fileHash
+    });
+
+    await this.enqueue(workspaceId, document, file.buffer, upload.languages?.split(','));
+    this.logger.log({ message: 'Document queued', document_id: document.id, bytes: file.size });
+
+    return document;
+  }
+
+  /**
+   * A document of the workspace
+   *
+   * @param {string} workspaceId
+   * @param {string} documentId
+   *
+   * @throws {NotFoundException} If the workspace has no such document
+   *
+   * @returns {Promise<IDocument>}
+   */
+  async findOne(workspaceId: string, documentId: string): Promise<IDocument> {
+    const document = await this.documentRepository.findById(workspaceId, documentId);
+
+    if (document === null) {
+      throw new NotFoundException('Document not found');
+    }
+
+    return document;
+  }
+
+  /**
+   * Documents of the workspace, the newest first
+   *
+   * @param {string} workspaceId
+   *
+   * @returns {Promise<IDocument[]>}
+   */
+  findAll(workspaceId: string): Promise<IDocument[]> {
+    return this.documentRepository.findAll(workspaceId);
+  }
+
+  /**
+   * Deletes a document: its chunks and embeddings, its queued job and its file. A document being processed cannot be
+   * deleted: the running job would store it again when it finishes
+   *
+   * @param {string} workspaceId
+   * @param {string} documentId
+   *
+   * @throws {NotFoundException} If the workspace has no such document
+   * @throws {ConflictException} If the document is being processed
+   *
+   * @returns {Promise<void>}
+   */
+  async delete(workspaceId: string, documentId: string): Promise<void> {
+    const document = await this.findOne(workspaceId, documentId);
+
+    if (document.status === DocumentStatusEnum.PROCESSING) {
+      throw new ConflictException('The document is being processed, delete it when processing ends');
+    }
+
+    if (document.status === DocumentStatusEnum.PENDING) {
+      await this.ingestionQueue.remove(documentId);
+    }
+
+    await this.documentRepository.delete(workspaceId, documentId);
+
+    try {
+      await this.fileStorage.delete(documentStorageKey(workspaceId, documentId));
+    } catch (error) {
+      this.logger.warn({
+        message: 'Document deleted, its file was not',
+        document_id: documentId,
+        reason: error instanceof Error ? error.message : String(error)
+      });
+    }
+
+    this.logger.log({ message: 'Document deleted', document_id: documentId });
+  }
+
+  /**
+   * Stores the file and queues its ingestion; on failure the document is marked failed, not left pending forever
+   *
+   * @param {string} workspaceId
+   * @param {IDocument} document
+   * @param {Buffer} content
+   * @param {string[] | undefined} languages
+   *
+   * @throws {ServiceUnavailableException} If the storage or the queue is unavailable
+   *
+   * @returns {Promise<void>}
+   */
+  private async enqueue(
+    workspaceId: string,
+    document: IDocument,
+    content: Buffer,
+    languages: readonly string[] | undefined
+  ): Promise<void> {
+    try {
+      await this.fileStorage.put(documentStorageKey(workspaceId, document.id), content);
+      await this.ingestionQueue.add(
+        'ingest',
+        { workspaceId, documentId: document.id, languages },
+        {
+          jobId: document.id,
+          attempts: INGESTION_JOB_ATTEMPTS,
+          backoff: { type: 'exponential', delay: INGESTION_JOB_BACKOFF_MS },
+          removeOnComplete: true,
+          removeOnFail: true
+        }
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+
+      this.logger.error(
+        `Document ${document.id} could not be stored or queued: ${message}`,
+        error instanceof Error ? error.stack : undefined
+      );
+      await this.documentRepository.updateStatus(workspaceId, document.id, DocumentStatusEnum.FAILED, 'Could not be queued, upload again');
+
+      throw new ServiceUnavailableException(
+        { statusCode: HttpStatus.SERVICE_UNAVAILABLE, message: 'The document could not be queued, try again later' },
+        { cause: error }
+      );
+    }
+  }
+}

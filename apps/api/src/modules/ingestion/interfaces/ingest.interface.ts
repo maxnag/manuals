@@ -7,11 +7,19 @@ import { IChunkDraft } from './chunk.interface';
  */
 export interface IIngestRequest {
   /**
-   * Absolute path of the file
+   * Absolute path of the file, or only its name when content is given
    *
    * @var {string}
    */
   readonly filePath: string;
+
+  /**
+   * File content; when given, the file is not read and filePath only names it — an upload kept in object storage
+   * has no local path
+   *
+   * @var {Buffer}
+   */
+  readonly content?: Buffer;
 
   /**
    * Workspace the document belongs to

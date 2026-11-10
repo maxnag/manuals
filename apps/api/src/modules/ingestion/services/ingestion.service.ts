@@ -100,7 +100,7 @@ export class IngestionService {
    * @returns {Promise<IIngestReport>}
    */
   private async ingestFile(request: IIngestRequest, sourceFile: string, startedAt: number): Promise<IIngestReport> {
-    const content = await readFile(request.filePath);
+    const content = request.content ?? (await readFile(request.filePath));
     const fileHash = sha256(content);
     const modelId = request.dryRun
       ? null

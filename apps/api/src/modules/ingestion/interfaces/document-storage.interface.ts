@@ -138,3 +138,43 @@ export interface IDuplicateDocument {
    */
   readonly source_file: string;
 }
+
+/**
+ * An upload waiting for processing
+ */
+export interface IPendingDocument {
+  /**
+   * Workspace of the upload
+   *
+   * @var {string}
+   */
+  readonly workspaceId: string;
+
+  /**
+   * File name of the upload
+   *
+   * @var {string}
+   */
+  readonly sourceFile: string;
+
+  /**
+   * Title given with the upload
+   *
+   * @var {string | null}
+   */
+  readonly title: string | null;
+
+  /**
+   * Category given with the upload
+   *
+   * @var {string}
+   */
+  readonly category: string;
+
+  /**
+   * sha256 of the file
+   *
+   * @var {string}
+   */
+  readonly fileHash: string;
+}

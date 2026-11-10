@@ -1,9 +1,11 @@
 import { createMock } from '@golevelup/ts-jest';
 import { Test, TestingModule } from '@nestjs/testing';
 
-import { DEFAULT_WORKSPACE_ID } from '../../../constants';
+import { WorkspaceGuard } from '../../auth/guards/workspace.guard';
 import { SearchService } from '../services/search.service';
 import { CategoriesController } from './categories.controller';
+
+const WORKSPACE_ID = '7b1f0c1e-3c55-4c43-9c43-2d5a8f1e9a10';
 
 describe('CategoriesController (unit)', () => {
   let moduleFixture: TestingModule;
@@ -14,7 +16,10 @@ describe('CategoriesController (unit)', () => {
     moduleFixture = await Test.createTestingModule({
       controllers: [CategoriesController],
       providers: [{ provide: SearchService, useValue: createMock<SearchService>() }]
-    }).compile();
+    })
+      .overrideGuard(WorkspaceGuard)
+      .useValue(createMock<WorkspaceGuard>())
+      .compile();
 
     controller = moduleFixture.get(CategoriesController);
     searchService = moduleFixture.get(SearchService);
@@ -29,17 +34,17 @@ describe('CategoriesController (unit)', () => {
     expect(controller).toBeDefined();
   });
 
-  it('lists the categories of the default workspace', async () => {
+  it("lists the categories of the session's workspace", async () => {
     const categories = [{ category: 'oven', documents: 1, languages: ['ru'] }];
     const listSpy = jest.spyOn(searchService, 'listCategories').mockResolvedValue(categories);
 
-    await expect(controller.gets()).resolves.toBe(categories);
-    expect(listSpy).toHaveBeenCalledWith(DEFAULT_WORKSPACE_ID);
+    await expect(controller.gets(WORKSPACE_ID)).resolves.toBe(categories);
+    expect(listSpy).toHaveBeenCalledWith(WORKSPACE_ID);
   });
 
   it('propagates a database failure', async () => {
     jest.spyOn(searchService, 'listCategories').mockRejectedValue(new Error('connection refused'));
 
-    await expect(controller.gets()).rejects.toThrow('connection refused');
+    await expect(controller.gets(WORKSPACE_ID)).rejects.toThrow('connection refused');
   });
 });

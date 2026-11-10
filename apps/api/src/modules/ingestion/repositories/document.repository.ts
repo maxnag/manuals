@@ -2,10 +2,43 @@ import { Injectable } from '@nestjs/common';
 import { PoolClient } from 'pg';
 import { toSql } from 'pgvector/pg';
 
-import { DocumentStatusEnum } from '@manuals/shared';
+import { DocumentStatusEnum, IDocument } from '@manuals/shared';
 
 import { DatabaseService } from '../../database/services/database.service';
-import { IDocumentReplacement, IDocumentState, IDuplicateDocument, IStoredChunk } from '../interfaces/document-storage.interface';
+import {
+  IDocumentReplacement,
+  IDocumentState,
+  IDuplicateDocument,
+  IPendingDocument,
+  IStoredChunk
+} from '../interfaces/document-storage.interface';
+
+/**
+ * Columns of a document as the API returns it
+ */
+const DOCUMENT_COLUMNS = `id, source_file, title, category, languages, status, error, page_count,
+  (SELECT count(*)::int FROM chunks c WHERE c.document_id = documents.id) AS chunk_count, created_at, updated_at`;
+
+/**
+ * A documents row with the timestamps pg returns as dates
+ */
+interface IDocumentRow extends Omit<IDocument, 'created_at' | 'updated_at'> {
+  readonly created_at: Date;
+  readonly updated_at: Date;
+}
+
+/**
+ * Document of the API from its row
+ *
+ * @param {IDocumentRow} row
+ *
+ * @returns {IDocument}
+ */
+const toDocument = (row: IDocumentRow): IDocument => ({
+  ...row,
+  created_at: row.created_at.toISOString(),
+  updated_at: row.updated_at.toISOString()
+});
 
 /**
  * Document repository: documents with their chunks and embeddings, always scoped to a workspace
@@ -83,8 +116,8 @@ export class DocumentRepository {
   }
 
   /**
-   * Replaces every version of the document with the new one, its chunks and embeddings, in one transaction.
-   * Embeddings of other models are kept for the chunks whose content hash did not change: the hash covers the whole
+   * Stores a new version of the document — the row of the same file name is updated, so its id stays the same —
+   * and replaces its chunks and embeddings, in one transaction. Embeddings of other models are kept for the chunks whose content hash did not change: the hash covers the whole
    * embedding input, so such a vector is still valid, and indexing with one model never wipes another one
    *
    * @param {IDocumentReplacement} replacement
@@ -102,14 +135,12 @@ export class DocumentRepository {
         [replacement.workspaceId, replacement.sourceFile, replacement.modelId]
       );
 
-      await client.query('DELETE FROM documents WHERE workspace_id = $1 AND source_file = $2', [
-        replacement.workspaceId,
-        replacement.sourceFile
-      ]);
-
       const { rows } = await client.query<{ id: string }>(
         `INSERT INTO documents (workspace_id, source_file, title, category, languages, file_hash, page_count, status)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         ON CONFLICT (workspace_id, source_file) DO UPDATE
+         SET title = EXCLUDED.title, category = EXCLUDED.category, languages = EXCLUDED.languages, file_hash = EXCLUDED.file_hash,
+             page_count = EXCLUDED.page_count, status = EXCLUDED.status, error = NULL, updated_at = now()
          RETURNING id`,
         [
           replacement.workspaceId,
@@ -123,6 +154,9 @@ export class DocumentRepository {
         ]
       );
       const documentId = rows[0]?.id as string;
+
+      await client.query('DELETE FROM chunks WHERE document_id = $1', [documentId]);
+
       const chunkIds = await this.insertChunks(client, documentId, replacement.chunks);
 
       await client.query(
@@ -141,6 +175,112 @@ export class DocumentRepository {
 
       return documentId;
     });
+  }
+
+  /**
+   * Registers an upload: a new document, or a new version of the file of the same name, waiting for processing.
+   * The previous version stops being searched until the new one is ready
+   *
+   * @param {IPendingDocument} pending
+   *
+   * @returns {Promise<IDocument>}
+   */
+  async createPending(pending: IPendingDocument): Promise<IDocument> {
+    const { rows } = await this.databaseService.query<IDocumentRow>(
+      `INSERT INTO documents (workspace_id, source_file, title, category, file_hash, status)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (workspace_id, source_file) DO UPDATE
+       SET title = EXCLUDED.title, category = EXCLUDED.category, file_hash = EXCLUDED.file_hash, status = EXCLUDED.status,
+           error = NULL, updated_at = now()
+       RETURNING ${DOCUMENT_COLUMNS}`,
+      [pending.workspaceId, pending.sourceFile, pending.title, pending.category, pending.fileHash, DocumentStatusEnum.PENDING]
+    );
+
+    return toDocument(rows[0] as IDocumentRow);
+  }
+
+  /**
+   * A document of the workspace by id
+   *
+   * @param {string} workspaceId
+   * @param {string} documentId
+   *
+   * @returns {Promise<IDocument | null>}
+   */
+  async findById(workspaceId: string, documentId: string): Promise<IDocument | null> {
+    const { rows } = await this.databaseService.query<IDocumentRow>(
+      `SELECT ${DOCUMENT_COLUMNS} FROM documents WHERE workspace_id = $1 AND id = $2`,
+      [workspaceId, documentId]
+    );
+
+    return rows[0] === undefined ? null : toDocument(rows[0]);
+  }
+
+  /**
+   * Documents of the workspace, the newest first
+   *
+   * @param {string} workspaceId
+   *
+   * @returns {Promise<IDocument[]>}
+   */
+  async findAll(workspaceId: string): Promise<IDocument[]> {
+    const { rows } = await this.databaseService.query<IDocumentRow>(
+      `SELECT ${DOCUMENT_COLUMNS} FROM documents WHERE workspace_id = $1 ORDER BY created_at DESC, id`,
+      [workspaceId]
+    );
+
+    return rows.map(toDocument);
+  }
+
+  /**
+   * Deletes a document of the workspace with its chunks and embeddings (cascade)
+   *
+   * @param {string} workspaceId
+   * @param {string} documentId
+   *
+   * @returns {Promise<boolean>} Whether a document was deleted
+   */
+  async delete(workspaceId: string, documentId: string): Promise<boolean> {
+    const { rowCount } = await this.databaseService.query('DELETE FROM documents WHERE workspace_id = $1 AND id = $2', [
+      workspaceId,
+      documentId
+    ]);
+
+    return rowCount === 1;
+  }
+
+  /**
+   * A document of the workspace with this file content
+   *
+   * @param {string} workspaceId
+   * @param {string} fileHash
+   *
+   * @returns {Promise<IDocument | null>}
+   */
+  async findByHash(workspaceId: string, fileHash: string): Promise<IDocument | null> {
+    const { rows } = await this.databaseService.query<IDocumentRow>(
+      `SELECT ${DOCUMENT_COLUMNS} FROM documents WHERE workspace_id = $1 AND file_hash = $2`,
+      [workspaceId, fileHash]
+    );
+
+    return rows[0] === undefined ? null : toDocument(rows[0]);
+  }
+
+  /**
+   * Sets the processing state of a document
+   *
+   * @param {string} workspaceId
+   * @param {string} documentId
+   * @param {DocumentStatusEnum} status
+   * @param {string | null} error Why processing failed
+   *
+   * @returns {Promise<void>}
+   */
+  async updateStatus(workspaceId: string, documentId: string, status: DocumentStatusEnum, error: string | null = null): Promise<void> {
+    await this.databaseService.query(
+      'UPDATE documents SET status = $3, error = $4, updated_at = now() WHERE workspace_id = $1 AND id = $2',
+      [workspaceId, documentId, status, error]
+    );
   }
 
   /**

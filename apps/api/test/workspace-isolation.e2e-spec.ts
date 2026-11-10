@@ -1,0 +1,166 @@
+import { createMock } from '@golevelup/ts-jest';
+import { getQueueToken } from '@nestjs/bullmq';
+import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { JwtModule } from '@nestjs/jwt';
+import { Test, TestingModule } from '@nestjs/testing';
+import { Queue } from 'bullmq';
+import request from 'supertest';
+import { App } from 'supertest/types';
+
+import { DocumentStatusEnum, IDocument, ISessionResponse } from '@manuals/shared';
+
+import { EMBEDDING_PROVIDER, FILE_STORAGE, INGESTION_QUEUE } from '../src/constants';
+import { SessionsController } from '../src/modules/auth/controllers/sessions.controller';
+import { WorkspaceGuard } from '../src/modules/auth/guards/workspace.guard';
+import { WorkspaceRepository } from '../src/modules/auth/repositories/workspace.repository';
+import { SessionService } from '../src/modules/auth/services/session.service';
+import { DatabaseService } from '../src/modules/database/services/database.service';
+import { DocumentsController } from '../src/modules/documents/controllers/documents.controller';
+import { DocumentsService } from '../src/modules/documents/services/documents.service';
+import { DocumentRepository } from '../src/modules/ingestion/repositories/document.repository';
+import { IEmbeddingProvider } from '../src/modules/providers/interfaces/embedding-provider.interface';
+import { CategoriesController } from '../src/modules/search/controllers/categories.controller';
+import { SearchRepository } from '../src/modules/search/repositories/search.repository';
+import { SearchService } from '../src/modules/search/services/search.service';
+import { IFileStorage } from '../src/modules/storage/interfaces/file-storage.interface';
+
+const DATABASE_URL_TEST = process.env.DATABASE_URL_TEST ?? 'postgres://rag:rag@localhost:5432/rag_test';
+const JWT_SECRET = 'an-e2e-secret-of-at-least-thirty-two-characters';
+const PDF = Buffer.from('%PDF-1.4\n% not a real manual, the ingestion queue is mocked\n');
+
+const config: Record<string, unknown> = {
+  DATABASE_URL: DATABASE_URL_TEST,
+  AUTH_SESSION_TTL_DAYS: 1,
+  TOP_K: 5,
+  DUPLICATE_SIMILARITY: 0.86
+};
+
+describe('Workspace isolation over HTTP (e2e, rag_test)', () => {
+  let moduleFixture: TestingModule;
+  let app: INestApplication<App>;
+  let databaseService: DatabaseService;
+  let documentRepository: DocumentRepository;
+  let ingestionQueue: Queue;
+  const workspaceIds: string[] = [];
+
+  const createSession = async (): Promise<{ workspaceId: string; auth: string }> => {
+    const response = await request(app.getHttpServer()).post('/api/sessions').expect(201);
+    const session = response.body as ISessionResponse;
+
+    workspaceIds.push(session.workspace_id);
+
+    return { workspaceId: session.workspace_id, auth: `Bearer ${session.token}` };
+  };
+
+  const upload = async (auth: string, fileName = 'oven.pdf'): Promise<IDocument> => {
+    const response = await request(app.getHttpServer())
+      .post('/api/documents')
+      .set('Authorization', auth)
+      .field('category', 'oven')
+      .attach('file', PDF, fileName)
+      .expect(202);
+
+    return response.body as IDocument;
+  };
+
+  beforeAll(async () => {
+    if (!new URL(DATABASE_URL_TEST).pathname.endsWith('_test')) {
+      throw new Error(`Refusing to run e2e tests against ${DATABASE_URL_TEST}: they write documents; use a *_test database`);
+    }
+
+    const configService = createMock<ConfigService>();
+
+    jest.spyOn(configService, 'get').mockImplementation((key: string) => config[key]);
+
+    moduleFixture = await Test.createTestingModule({
+      imports: [JwtModule.register({ secret: JWT_SECRET, signOptions: { algorithm: 'HS256' }, verifyOptions: { algorithms: ['HS256'] } })],
+      controllers: [SessionsController, DocumentsController, CategoriesController],
+      providers: [
+        SessionService,
+        WorkspaceRepository,
+        WorkspaceGuard,
+        DocumentsService,
+        DocumentRepository,
+        SearchService,
+        SearchRepository,
+        DatabaseService,
+        { provide: ConfigService, useValue: configService },
+        { provide: FILE_STORAGE, useValue: createMock<IFileStorage>() },
+        { provide: getQueueToken(INGESTION_QUEUE), useValue: createMock<Queue>() },
+        { provide: EMBEDDING_PROVIDER, useValue: createMock<IEmbeddingProvider>() }
+      ]
+    }).compile();
+
+    app = moduleFixture.createNestApplication();
+    app.setGlobalPrefix('api');
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }));
+    await app.init();
+
+    databaseService = moduleFixture.get(DatabaseService);
+    documentRepository = moduleFixture.get(DocumentRepository);
+    ingestionQueue = moduleFixture.get(getQueueToken(INGESTION_QUEUE));
+  });
+
+  afterAll(async () => {
+    await databaseService.query('DELETE FROM workspaces WHERE id = ANY($1::uuid[])', [workspaceIds]);
+    await app.close();
+  });
+
+  it('rejects requests without a valid session token', async () => {
+    const server = app.getHttpServer();
+
+    await request(server).get('/api/documents').expect(401);
+    await request(server).get('/api/documents').set('Authorization', 'Bearer not.a.token').expect(401);
+    await request(server).get('/api/categories').set('Authorization', 'Basic dXNlcjpwYXNz').expect(401);
+  });
+
+  it('never shows a document of workspace A to workspace B: list, id, delete, categories', async () => {
+    const sessionA = await createSession();
+    const sessionB = await createSession();
+    const document = await upload(sessionA.auth);
+    const server = app.getHttpServer();
+
+    await documentRepository.updateStatus(sessionA.workspaceId, document.id, DocumentStatusEnum.READY);
+
+    expect((await request(server).get('/api/documents').set('Authorization', sessionA.auth).expect(200)).body).toHaveLength(1);
+    expect((await request(server).get('/api/documents').set('Authorization', sessionB.auth).expect(200)).body).toEqual([]);
+    await request(server).get(`/api/documents/${document.id}`).set('Authorization', sessionB.auth).expect(404);
+    await request(server).delete(`/api/documents/${document.id}`).set('Authorization', sessionB.auth).expect(404);
+    expect((await request(server).get('/api/categories').set('Authorization', sessionA.auth).expect(200)).body).toEqual([
+      { category: 'oven', documents: 1, languages: [] }
+    ]);
+    expect((await request(server).get('/api/categories').set('Authorization', sessionB.auth).expect(200)).body).toEqual([]);
+    await request(server).get(`/api/documents/${document.id}`).set('Authorization', sessionA.auth).expect(200);
+  });
+
+  it('deduplicates uploads within a workspace only', async () => {
+    const sessionA = await createSession();
+    const sessionB = await createSession();
+    const first = await upload(sessionA.auth);
+    const again = await upload(sessionA.auth, 'renamed.pdf');
+    const other = await upload(sessionB.auth);
+
+    expect(again.id).toBe(first.id);
+    expect(other.id).not.toBe(first.id);
+  });
+
+  it('removes a pending document from the queue before deleting it', async () => {
+    const session = await createSession();
+    const document = await upload(session.auth);
+    const removeSpy = jest.spyOn(ingestionQueue, 'remove');
+
+    await request(app.getHttpServer()).delete(`/api/documents/${document.id}`).set('Authorization', session.auth).expect(204);
+
+    expect(removeSpy).toHaveBeenCalledWith(document.id);
+    await expect(documentRepository.findById(session.workspaceId, document.id)).resolves.toBeNull();
+  });
+
+  it('refuses to delete a document that is being processed', async () => {
+    const session = await createSession();
+    const document = await upload(session.auth);
+
+    await documentRepository.updateStatus(session.workspaceId, document.id, DocumentStatusEnum.PROCESSING);
+    await request(app.getHttpServer()).delete(`/api/documents/${document.id}`).set('Authorization', session.auth).expect(409);
+  });
+});

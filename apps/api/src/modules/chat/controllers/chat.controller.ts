@@ -1,9 +1,18 @@
-import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
-import { ApiBadRequestResponse, ApiOkResponse, ApiOperation, ApiServiceUnavailableResponse, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, HttpCode, HttpStatus, Post, UseGuards } from '@nestjs/common';
+import {
+  ApiBadRequestResponse,
+  ApiBearerAuth,
+  ApiOkResponse,
+  ApiOperation,
+  ApiServiceUnavailableResponse,
+  ApiTags,
+  ApiUnauthorizedResponse
+} from '@nestjs/swagger';
 
 import { IChatResponse } from '@manuals/shared';
 
-import { DEFAULT_WORKSPACE_ID } from '../../../constants';
+import { WorkspaceId } from '../../auth/decorators/workspace-id.decorator';
+import { WorkspaceGuard } from '../../auth/guards/workspace.guard';
 import { ChatRequestDTO } from '../DTOs/chat.d-t-o';
 import { ChatService } from '../services/chat.service';
 
@@ -11,6 +20,8 @@ import { ChatService } from '../services/chat.service';
  * Questions about the manuals
  */
 @ApiTags('chat')
+@ApiBearerAuth()
+@UseGuards(WorkspaceGuard)
 @Controller('chat')
 export class ChatController {
   /**
@@ -19,9 +30,10 @@ export class ChatController {
   constructor(private readonly chatService: ChatService) {}
 
   /**
-   * Answers a question from the manuals of the default workspace
+   * Answers a question from the manuals of the session's workspace
    *
    * @param {ChatRequestDTO} body
+   * @param {string} workspaceId
    *
    * @returns {Promise<IChatResponse>}
    */
@@ -35,8 +47,9 @@ export class ChatController {
   })
   @ApiOkResponse({ description: 'Answer, its sources and the fragments the model saw; `guardrail` tells why an answer was limited' })
   @ApiBadRequestResponse({ description: 'Empty or too long question or category' })
+  @ApiUnauthorizedResponse({ description: 'Missing, invalid or expired session token (`code: invalid_session`)' })
   @ApiServiceUnavailableResponse({ description: 'Every chat provider is unavailable (`code: providers_unavailable`)' })
-  create(@Body() body: ChatRequestDTO): Promise<IChatResponse> {
-    return this.chatService.ask({ workspaceId: DEFAULT_WORKSPACE_ID, question: body.question, category: body.category });
+  create(@Body() body: ChatRequestDTO, @WorkspaceId() workspaceId: string): Promise<IChatResponse> {
+    return this.chatService.ask({ workspaceId, question: body.question, category: body.category });
   }
 }

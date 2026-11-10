@@ -24,6 +24,7 @@ const bootstrap = async (): Promise<void> => {
       'Ask questions about your manuals. Answers come only from the manuals, with citations; otherwise the API says it found nothing.'
     )
     .setVersion('0.1.0')
+    .addBearerAuth()
     .build();
 
   SwaggerModule.setup('api/docs', app, () => SwaggerModule.createDocument(app, openAPIConfig));

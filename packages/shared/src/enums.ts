@@ -129,7 +129,11 @@ export enum APIErrorCodeEnum {
   /**
    * Every chat provider of the fallback chain is down, rate-limited or timed out
    */
-  PROVIDERS_UNAVAILABLE = 'providers_unavailable'
+  PROVIDERS_UNAVAILABLE = 'providers_unavailable',
+  /**
+   * The bearer token is missing, malformed, forged or expired
+   */
+  INVALID_SESSION = 'invalid_session'
 }
 
 /**
@@ -248,4 +252,24 @@ export enum EvalKindEnum {
    * Unrelated to every manual; calibrates the similarity threshold
    */
   OFF_TOPIC = 'off_topic'
+}
+
+/**
+ * Who a session token belongs to; a new kind (a registered user, an external identity provider) is a new member
+ */
+export enum SessionKindEnum {
+  /**
+   * An anonymous visitor: the session is the workspace, nothing else identifies the user
+   */
+  ANONYMOUS = 'anonymous'
+}
+
+/**
+ * Where uploaded files are kept; a new driver (S3, Google Cloud Storage) is a new member and an adapter
+ */
+export enum StorageDriverEnum {
+  /**
+   * A directory on the API host
+   */
+  LOCAL = 'local'
 }
