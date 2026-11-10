@@ -159,3 +159,5 @@ eval/results/
 .idea/
 # Eval set over private manuals
 eval/private.json
+# Next.js generated types reference
+next-env.d.ts

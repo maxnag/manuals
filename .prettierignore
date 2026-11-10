@@ -6,3 +6,5 @@ pnpm-lock.yaml
 .idea
 docs
 fixtures
+**/.next
+**/next-env.d.ts

@@ -12,5 +12,5 @@ module.exports = {
   importOrder: ['^@manuals/(.*)$', '^[./]'],
   importOrderSeparation: true,
   importOrderSortSpecifiers: true,
-  importOrderParserPlugins: ['typescript', 'decorators-legacy']
+  importOrderParserPlugins: ['typescript', 'jsx', 'decorators-legacy']
 };

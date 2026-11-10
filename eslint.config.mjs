@@ -1,14 +1,23 @@
 import js from '@eslint/js';
+import nextPlugin from '@next/eslint-plugin-next';
 import { createTypeScriptImportResolver } from 'eslint-import-resolver-typescript';
 import { flatConfigs as importXConfigs } from 'eslint-plugin-import-x';
 import jest from 'eslint-plugin-jest';
 import prettierRecommended from 'eslint-plugin-prettier/recommended';
+import reactHooks from 'eslint-plugin-react-hooks';
 import sonarjs, { configs as sonarjsConfigs } from 'eslint-plugin-sonarjs';
 import { defineConfig } from 'eslint/config';
 import globals from 'globals';
 import { configs as tseslintConfigs } from 'typescript-eslint';
 
-const TS_FILES = ['**/*.ts', '**/*.mts'];
+const TS_FILES = ['**/*.ts', '**/*.mts', '**/*.tsx'];
+const WEB_FILES = ['apps/web/**/*.{ts,tsx}'];
+/**
+ * Taken from the default export: the plugin is CommonJS, and its typings declare a named `configs` export that
+ * does not exist at runtime under ESM
+ */
+// eslint-disable-next-line import-x/no-named-as-default-member
+const { configs: nextConfigs } = nextPlugin;
 const TEST_FILES = ['**/*.spec.ts', '**/*.e2e-spec.ts'];
 const MAX_PARAMS_MESSAGE = 'More than 5 parameters — pass a single readonly params object instead (.claude/rules/code-style.md).';
 
@@ -28,7 +37,7 @@ const maxParams = [
 
 export default defineConfig(
   {
-    ignores: ['**/dist/**', '**/node_modules/**', '**/coverage/**', '.idea/**', '.claude/**', 'docs/**']
+    ignores: ['**/dist/**', '**/node_modules/**', '**/coverage/**', '**/.next/**', '**/next-env.d.ts', '.idea/**', '.claude/**', 'docs/**']
   },
   {
     languageOptions: {
@@ -151,6 +160,18 @@ export default defineConfig(
     ignores: TEST_FILES,
     rules: {
       'no-restricted-syntax': ['error', numberCastUnaryPlus]
+    }
+  },
+  {
+    files: WEB_FILES,
+    extends: [reactHooks.configs.flat.recommended],
+    plugins: { '@next/next': nextPlugin },
+    settings: { next: { rootDir: 'apps/web/' } },
+    languageOptions: {
+      globals: globals.browser
+    },
+    rules: {
+      ...nextConfigs['core-web-vitals'].rules
     }
   },
   {
