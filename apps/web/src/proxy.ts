@@ -1,7 +1,9 @@
 import { type NextRequest, NextResponse } from 'next/server';
 
 import { AUTH_HOME_PATH, AUTH_LOGIN_PATH, AUTH_PUBLIC_PATHS, SESSION_COOKIE_NAME } from './constants';
-import { clearSessionCookie, isRefreshDue, readTokenLifetime, refreshSession, setSessionCookie } from './server/session';
+import { refreshSession } from './server/auth-api';
+import { clearSessionCookie, setSessionCookie } from './server/session-cookie';
+import { isRefreshDue, readTokenLifetime } from './server/token-lifetime';
 
 /**
  * Sends the browser to another page, removing the session cookie when asked

@@ -10,7 +10,7 @@ import {
   SESSION_COOKIE_NAME
 } from '../../../constants';
 import { apiURL } from '../../../server/api';
-import { clearSessionCookie } from '../../../server/session';
+import { clearSessionCookie } from '../../../server/session-cookie';
 
 /**
  * One path segment: a resource name or a UUID; anything else (dots, slashes, encoded characters) is refused

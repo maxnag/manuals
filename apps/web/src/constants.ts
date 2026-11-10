@@ -65,6 +65,21 @@ export const BFF_FORWARDED_RESPONSE_HEADERS: readonly string[] = ['content-type'
 export const DOCUMENTS_POLL_INTERVAL_MS = 2000;
 
 /**
+ * SWR cache key of the manuals list; every reader of the list shares one cached copy and one poll
+ */
+export const DOCUMENTS_CACHE_KEY = 'documents';
+
+/**
+ * SWR cache key of the categories the chat can be restricted to
+ */
+export const CATEGORIES_CACHE_KEY = 'categories';
+
+/**
  * Comma-separated ISO 639-1 codes, the format of the languages field of an upload; mirrors the API validation
  */
 export const UPLOAD_LANGUAGES_PATTERN = '[a-z]{2}(,[a-z]{2})*';
+
+/**
+ * Bytes in a megabyte: file sizes and the upload limit are shown in MB
+ */
+export const UPLOAD_BYTES_IN_MB = 1024 * 1024;

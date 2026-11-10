@@ -4,6 +4,7 @@ import { type ReactNode, useState } from 'react';
 
 import { DocumentStatusEnum, type IDocument } from '@manuals/shared';
 
+import { isDocumentInProgress } from '../client/document-progress';
 import { LanguageBadge } from './language-badge';
 import { StatusBadge } from './status-badge';
 
@@ -45,7 +46,7 @@ const DocumentRow = ({ document, onDelete }: IDocumentRowProps): ReactNode => {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const inProgress = document.status === DocumentStatusEnum.PENDING || document.status === DocumentStatusEnum.PROCESSING;
+  const inProgress = isDocumentInProgress(document);
 
   const remove = async (): Promise<void> => {
     setBusy(true);

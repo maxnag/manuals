@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { GuardrailCodeEnum } from '@manuals/shared';
 
 /**
- * Label, explanation and colours of every guardrail
+ * Label, explanation and colors of every guardrail
  */
 const GUARDRAIL_VIEW: Readonly<Record<GuardrailCodeEnum, { readonly label: string; readonly hint: string; readonly className: string }>> = {
   [GuardrailCodeEnum.LOW_SCORE]: {

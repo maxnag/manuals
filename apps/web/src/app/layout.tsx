@@ -3,7 +3,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 import { SignOutButton } from '../components/sign-out-button';
-import { getCurrentUser } from '../server/session';
+import { getCurrentUser } from '../server/current-user';
 import './globals.css';
 
 /**

@@ -2,10 +2,12 @@ import type { ReactNode } from 'react';
 
 import type { IChatResponse } from '@manuals/shared';
 
+import { sourcePlace } from '../client/source-place';
 import { AnswerText } from './answer-text';
 import { GuardrailBadge } from './guardrail-badge';
 import { LanguageBadge } from './language-badge';
-import { ScoreBar, SourceList, sourcePlace } from './source-list';
+import { ScoreBar } from './score-bar';
+import { SourceList } from './source-list';
 
 /**
  * Props of one question and its answer

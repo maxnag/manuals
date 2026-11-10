@@ -2,8 +2,8 @@
 
 import { type ReactNode, useState } from 'react';
 
+import { logout } from '../client/auth-api';
 import { navigate } from '../client/navigate';
-import { request } from '../client/request';
 import { AUTH_LOGIN_PATH } from '../constants';
 
 /**
@@ -19,7 +19,7 @@ export const SignOutButton = (): ReactNode => {
     setBusy(true);
 
     try {
-      await request<undefined>('auth/logout', { method: 'POST' });
+      await logout();
     } catch (error) {
       console.warn(`Sign-out failed: ${error instanceof Error ? error.message : String(error)}`);
     }

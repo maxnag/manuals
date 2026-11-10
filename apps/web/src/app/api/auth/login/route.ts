@@ -1,6 +1,6 @@
 import type { NextRequest, NextResponse } from 'next/server';
 
-import { signInThroughAPI } from '../../../../server/session';
+import { handleSignIn } from '../../../../server/sign-in-handler';
 
 /**
  * Signs in: the API's token goes into the httpOnly cookie, the browser gets only the user
@@ -9,4 +9,4 @@ import { signInThroughAPI } from '../../../../server/session';
  *
  * @returns {Promise<NextResponse>}
  */
-export const POST = (request: NextRequest): Promise<NextResponse> => signInThroughAPI('auth/login', request);
+export const POST = (request: NextRequest): Promise<NextResponse> => handleSignIn('auth/login', request);
