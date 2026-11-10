@@ -1,0 +1,126 @@
+'use client';
+
+import { type ReactNode, useState } from 'react';
+
+import { DocumentStatusEnum, type IDocument } from '@manuals/shared';
+
+import { LanguageBadge } from './language-badge';
+import { StatusBadge } from './status-badge';
+
+/**
+ * Props of the document list
+ */
+interface IDocumentListProps {
+  /**
+   * Manuals of the workspace, the newest first
+   *
+   * @var {IDocument[]}
+   */
+  readonly documents: readonly IDocument[];
+
+  /**
+   * Deletes a manual; rejects with a message when the API refuses
+   *
+   * @var {(id: string) => Promise<void>}
+   */
+  readonly onDelete: (id: string) => Promise<void>;
+}
+
+/**
+ * Props of one row
+ */
+interface IDocumentRowProps {
+  readonly document: IDocument;
+  readonly onDelete: (id: string) => Promise<void>;
+}
+
+/**
+ * One manual: what it is, its state, and a two-step delete (no browser confirm dialog)
+ *
+ * @param {IDocumentRowProps} props
+ *
+ * @returns {ReactNode}
+ */
+const DocumentRow = ({ document, onDelete }: IDocumentRowProps): ReactNode => {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const inProgress = document.status === DocumentStatusEnum.PENDING || document.status === DocumentStatusEnum.PROCESSING;
+
+  const remove = async (): Promise<void> => {
+    setBusy(true);
+    setError(null);
+
+    try {
+      await onDelete(document.id);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Delete failed');
+      setBusy(false);
+      setConfirming(false);
+    }
+  };
+
+  return (
+    <li className="flex flex-wrap items-start justify-between gap-3 py-3">
+      <div className="min-w-0 flex-1 space-y-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="truncate font-medium">{document.title ?? document.source_file}</span>
+          <StatusBadge status={document.status} />
+        </div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
+          <span>{document.source_file}</span>
+          <span className="rounded bg-zinc-100 px-1.5 py-0.5 dark:bg-zinc-800">{document.category}</span>
+          {document.languages.map(code => (
+            <LanguageBadge key={code} code={code} />
+          ))}
+          {document.page_count !== null && <span>{document.page_count} pages</span>}
+          {document.chunk_count > 0 && <span>{document.chunk_count} chunks</span>}
+        </div>
+        {document.status === DocumentStatusEnum.FAILED && document.error && (
+          <p className="text-xs text-red-600 dark:text-red-400">{document.error}</p>
+        )}
+        {error && <p className="text-xs text-red-600 dark:text-red-400">{error}</p>}
+      </div>
+      <div className="flex shrink-0 gap-2 text-sm">
+        {confirming ? (
+          <>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void remove()}
+              className="rounded bg-red-600 px-3 py-1 text-white disabled:opacity-40">
+              {busy ? 'Deleting…' : 'Delete'}
+            </button>
+            <button type="button" disabled={busy} onClick={() => setConfirming(false)} className="rounded px-3 py-1 hover:underline">
+              Cancel
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            disabled={inProgress}
+            title={inProgress ? 'Can be deleted when processing ends' : undefined}
+            onClick={() => setConfirming(true)}
+            className="rounded px-3 py-1 text-zinc-500 hover:text-red-600 disabled:opacity-40 disabled:hover:text-zinc-500">
+            Delete
+          </button>
+        )}
+      </div>
+    </li>
+  );
+};
+
+/**
+ * Manuals of the workspace with their processing state
+ *
+ * @param {IDocumentListProps} props
+ *
+ * @returns {ReactNode}
+ */
+export const DocumentList = ({ documents, onDelete }: IDocumentListProps): ReactNode => (
+  <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
+    {documents.map(document => (
+      <DocumentRow key={document.id} document={document} onDelete={onDelete} />
+    ))}
+  </ul>
+);

@@ -1,9 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
 
-import { IChatRequest } from '@manuals/shared';
-
-import { CHAT_CATEGORY_MAX_LENGTH, CHAT_QUESTION_MAX_LENGTH } from '../../../constants';
+import { CHAT_CATEGORY_MAX_LENGTH, CHAT_QUESTION_MAX_LENGTH, IChatRequest } from '@manuals/shared';
 
 /**
  * Body of POST /api/chat

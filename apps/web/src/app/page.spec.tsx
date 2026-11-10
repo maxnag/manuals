@@ -1,0 +1,196 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { ReactNode } from 'react';
+import { SWRConfig } from 'swr';
+
+import type { ICategory, IChatResponse } from '@manuals/shared';
+
+import { request } from '../client/request';
+import { RequestError } from '../client/request-error';
+import ChatPage from './page';
+
+jest.mock('../client/request');
+
+const CATEGORIES: ICategory[] = [
+  { category: 'hob', documents: 1, languages: ['en'] },
+  { category: 'oven', documents: 2, languages: ['uk', 'en'] }
+];
+
+/**
+ * Answer of the fake API to a question
+ *
+ * @param {string} answer
+ *
+ * @returns {IChatResponse}
+ */
+const response = (answer: string): IChatResponse => ({
+  answer,
+  answer_language: 'en',
+  category: 'oven',
+  sources: [],
+  used_chunks: [],
+  provider: 'ollama'
+});
+
+/**
+ * Renders the page with its own SWR cache, so tests do not share data
+ *
+ * @returns {ReturnType<typeof render>}
+ */
+const renderPage = (): ReturnType<typeof render> =>
+  render(<ChatPage />, {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>{children}</SWRConfig>
+    )
+  });
+
+/**
+ * Body of the n-th question sent to the API
+ *
+ * @param {number} index
+ *
+ * @returns {unknown}
+ */
+const sentQuestion = (index = 0): unknown =>
+  JSON.parse(jest.mocked(request).mock.calls.filter(([path]) => path === 'chat')[index]?.[1]?.body as string);
+
+/**
+ * Fake API: the categories, and every question resolved by the given handler
+ *
+ * @param {(question: string) => Promise<IChatResponse>} answer
+ *
+ * @returns {void}
+ */
+const fakeAPI = (answer: (question: string) => Promise<IChatResponse>): void => {
+  jest
+    .mocked(request)
+    .mockImplementation((path: string, init?: RequestInit) =>
+      path === 'categories' ? Promise.resolve(CATEGORIES) : answer((JSON.parse(init?.body as string) as { question: string }).question)
+    );
+};
+
+describe('ChatPage (unit)', () => {
+  afterEach(() => {
+    jest.resetAllMocks();
+  });
+
+  it('sends to "My manuals" when no manual is ready', async () => {
+    jest.mocked(request).mockResolvedValue([]);
+    renderPage();
+
+    expect(await screen.findByRole('link', { name: 'Upload a manual' })).toHaveAttribute('href', '/documents');
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  });
+
+  it('shows why the categories could not be loaded', async () => {
+    jest.mocked(request).mockRejectedValue(new RequestError(502, 'The API is unavailable'));
+    renderPage();
+
+    expect(await screen.findByText('The API is unavailable')).toBeInTheDocument();
+  });
+
+  it('offers every category with its manual count, and all manuals by default', async () => {
+    fakeAPI(() => Promise.resolve(response('ok')));
+    renderPage();
+
+    const select = await screen.findByRole('combobox');
+
+    expect(select).toHaveValue('');
+    expect(
+      within(select)
+        .getAllByRole('option')
+        .map(option => option.textContent)
+    ).toEqual(['All manuals', 'hob (1)', 'oven (2)']);
+  });
+
+  it('asks on Enter across all manuals, without a category, and shows the answer', async () => {
+    fakeAPI(() => Promise.resolve(response('E-5 is a sensor fault')));
+    renderPage();
+
+    await userEvent.type(await screen.findByRole('textbox'), '  What does E-5 mean?  {Enter}');
+
+    expect(await screen.findByText('E-5 is a sensor fault')).toBeInTheDocument();
+    expect(sentQuestion()).toEqual({ question: 'What does E-5 mean?' });
+    expect(request).toHaveBeenCalledWith(
+      'chat',
+      expect.objectContaining({ method: 'POST', headers: { 'content-type': 'application/json' } })
+    );
+    expect(screen.getByRole('textbox')).toHaveValue('');
+  });
+
+  it('restricts the question to the chosen category', async () => {
+    fakeAPI(() => Promise.resolve(response('ok')));
+    renderPage();
+
+    await userEvent.selectOptions(await screen.findByRole('combobox'), 'oven');
+    await userEvent.type(screen.getByRole('textbox'), 'E-5?');
+    await userEvent.click(screen.getByRole('button', { name: 'Ask' }));
+
+    await screen.findByText('ok');
+    expect(sentQuestion()).toEqual({ question: 'E-5?', category: 'oven' });
+  });
+
+  it('adds a new line on Shift+Enter instead of asking', async () => {
+    fakeAPI(() => Promise.resolve(response('ok')));
+    renderPage();
+
+    await userEvent.type(await screen.findByRole('textbox'), 'line one{Shift>}{Enter}{/Shift}line two');
+
+    expect(screen.getByRole('textbox')).toHaveValue('line one\nline two');
+    expect(request).not.toHaveBeenCalledWith('chat', expect.anything());
+  });
+
+  it('does not ask an empty question', async () => {
+    fakeAPI(() => Promise.resolve(response('ok')));
+    renderPage();
+
+    await userEvent.type(await screen.findByRole('textbox'), '   {Enter}');
+
+    expect(screen.getByRole('button', { name: 'Ask' })).toBeDisabled();
+    expect(request).not.toHaveBeenCalledWith('chat', expect.anything());
+  });
+
+  it('locks the form while the answer is being written', async () => {
+    let finish = (_value: IChatResponse): void => undefined;
+
+    fakeAPI(() => new Promise(resolve => (finish = resolve)));
+    renderPage();
+
+    await userEvent.type(await screen.findByRole('textbox'), 'E-5?{Enter}');
+
+    expect(screen.getByText(/Searching the manuals/)).toBeInTheDocument();
+    expect(screen.getByRole('textbox')).toBeDisabled();
+    expect(screen.getByRole('combobox')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Answering…' })).toBeDisabled();
+
+    finish(response('done'));
+
+    expect(await screen.findByText('done')).toBeInTheDocument();
+    expect(screen.getByRole('textbox')).toBeEnabled();
+  });
+
+  it('shows why a question failed and lets the user ask again', async () => {
+    fakeAPI(() => Promise.reject(new RequestError(503, 'Every chat provider is unavailable')));
+    renderPage();
+
+    await userEvent.type(await screen.findByRole('textbox'), 'E-5?{Enter}');
+
+    expect(await screen.findByText('Every chat provider is unavailable')).toBeInTheDocument();
+    expect(screen.getByRole('textbox')).toBeEnabled();
+  });
+
+  it('puts the newest answer on top', async () => {
+    fakeAPI(question => Promise.resolve(response(`answer to ${question}`)));
+    renderPage();
+
+    await userEvent.type(await screen.findByRole('textbox'), 'first{Enter}');
+    await screen.findByText('answer to first');
+    await userEvent.type(screen.getByRole('textbox'), 'second{Enter}');
+    await screen.findByText('answer to second');
+
+    expect(screen.getAllByRole('article').map(article => within(article).getByText(/^answer to/).textContent)).toEqual([
+      'answer to second',
+      'answer to first'
+    ]);
+  });
+});

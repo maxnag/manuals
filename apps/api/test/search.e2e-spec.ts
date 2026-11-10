@@ -113,12 +113,12 @@ describe('SearchRepository (e2e, rag_test)', () => {
 
   describe('findCategories()', () => {
     it('lists the categories of ready documents of the workspace with their count and languages', async () => {
-      await store({ languages: ['ru', 'en'] });
+      await store({ languages: ['uk', 'en'] });
       await store({ sourceFile: 'oven-2.md', fileHash: 'oven-2', languages: ['de'] });
       await store({ workspaceId: OTHER_WORKSPACE_ID, sourceFile: 'secret.md', category: 'secret', fileHash: 'secret' });
 
       await expect(searchRepository.findCategories(DEFAULT_WORKSPACE_ID)).resolves.toEqual([
-        { category: 'oven', documents: 2, languages: ['de', 'en', 'ru'] }
+        { category: 'oven', documents: 2, languages: ['de', 'en', 'uk'] }
       ]);
     });
   });
@@ -131,7 +131,7 @@ describe('SearchRepository (e2e, rag_test)', () => {
     });
 
     it('counts only the workspace and, when given, the category', async () => {
-      await store({ chunks: [chunk(0, [1, 0, 0], { language: 'ru' })] });
+      await store({ chunks: [chunk(0, [1, 0, 0], { language: 'uk' })] });
       await store({ sourceFile: 'washer.md', category: 'washing', fileHash: 'washer', chunks: [chunk(0, [1, 0, 0])] });
       await store({
         workspaceId: OTHER_WORKSPACE_ID,
@@ -140,7 +140,7 @@ describe('SearchRepository (e2e, rag_test)', () => {
         chunks: [chunk(0, [1, 0, 0], { language: 'pl' })]
       });
 
-      await expect(searchRepository.findLanguages(DEFAULT_WORKSPACE_ID)).resolves.toEqual(['en', 'ru']);
+      await expect(searchRepository.findLanguages(DEFAULT_WORKSPACE_ID)).resolves.toEqual(['en', 'uk']);
       await expect(searchRepository.findLanguages(DEFAULT_WORKSPACE_ID, 'washing')).resolves.toEqual(['en']);
     });
 

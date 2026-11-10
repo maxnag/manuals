@@ -4,25 +4,33 @@
   "private": true,
   "description": "Next.js UI and backend-for-frontend: anonymous session, manual uploads and chat with citations.",
   "scripts": {
-    "dev": "next dev --port 3002",
-    "build": "next build",
-    "start": "next start --port 3002",
+    "dev": "node scripts/next.mts dev",
+    "build": "node scripts/next.mts build",
+    "start": "node scripts/next.mts start",
     "typecheck": "next typegen && tsc -p tsconfig.json --noEmit",
-    "test": "echo \"@manuals/web: no tests\""
+    "test": "jest",
+    "test:coverage": "jest --coverage"
   },
   "dependencies": {
     "@manuals/shared": "workspace:*",
-    "@next/env": "16.4.5",
     "next": "16.4.5",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "server-only": "0.0.1"
+    "server-only": "0.0.1",
+    "swr": "2.5.1"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "4.3.5",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/jest-dom": "7.0.1",
+    "@testing-library/react": "16.3.3",
+    "@testing-library/user-event": "14.6.8",
+    "@types/jest": "30.0.0",
     "@types/node": "24.19.2",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
+    "jest": "30.5.2",
+    "jest-environment-jsdom": "30.5.2",
     "tailwindcss": "4.3.5",
     "typescript": "5.9.3"
   }

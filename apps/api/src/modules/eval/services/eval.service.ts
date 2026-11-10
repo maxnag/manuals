@@ -136,7 +136,7 @@ export class EvalService {
 
   /**
    * Language of the answer. A "not found" answer is the fixed phrase in the detected language of the question —
-   * too short to detect reliably (ru / bg tie), so that language is taken as is
+   * too short to detect reliably (uk / bg tie), so that language is taken as is
    *
    * @param {IChatResponse} response
    *

@@ -24,19 +24,9 @@ export const AUTH_SECONDS_PER_DAY = 86_400;
 export const FILE_STORAGE = 'FILE_STORAGE';
 
 /**
- * Largest accepted upload: a long multilingual manual is 5–30 MB
- */
-export const DOCUMENT_UPLOAD_MAX_BYTES = 50 * 1024 * 1024;
-
-/**
  * First bytes of every PDF file; the type of an upload is checked by them, not by its name or Content-Type
  */
 export const DOCUMENT_PDF_SIGNATURE = '%PDF-';
-
-/**
- * Longest stored file name of an upload
- */
-export const DOCUMENT_SOURCE_FILE_MAX_LENGTH = 200;
 
 /**
  * BullMQ queue of uploaded documents waiting for ingestion
@@ -152,7 +142,7 @@ export const SEARCH_ITERATIVE_SCAN = 'relaxed_order';
 /**
  * Detector scores of a short question this close to the best one count as a tie, broken in favour of a language the
  * workspace documents are written in. Measured on fixture questions: wrong guesses tie with the right language
- * (ru / bg 0.82 / 0.82, en / es 0.75 / 0.75), real differences are ≥ 0.04 (be / uk 0.84 / 0.79)
+ * (uk / bg 0.82 / 0.82, en / es 0.75 / 0.75), real differences are ≥ 0.04 (be / uk 0.84 / 0.79)
  */
 export const LANGUAGE_QUERY_TIE_MARGIN = 0.02;
 
@@ -184,16 +174,6 @@ export const QUERY_TRANSLATION_TIMEOUT_MS = 30_000;
  * Translations kept in memory; the same questions repeat (eval runs, popular questions)
  */
 export const QUERY_TRANSLATION_CACHE_SIZE = 500;
-
-/**
- * Longest question POST /api/chat accepts; a question, not a document
- */
-export const CHAT_QUESTION_MAX_LENGTH = 1000;
-
-/**
- * Longest category name POST /api/chat accepts
- */
-export const CHAT_CATEGORY_MAX_LENGTH = 100;
 
 /**
  * Output limit of an answer: a few steps with citations for each of up to TOP_K fragments

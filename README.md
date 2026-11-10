@@ -7,23 +7,149 @@ answer in the language of the question with a citation `[file, p. N]` — or an 
 The retrieval core (parsing, chunking, embeddings, pgvector search, guardrails) is hand-written in TypeScript, without
 LangChain or LlamaIndex. Any LLM or embedding provider can be plugged in; local development runs on Ollama.
 
-## Quickstart
+## Features
 
-Requirements: Node.js ≥ 24, pnpm, Docker, [Ollama](https://ollama.com) running natively.
+- **Answers only from your manuals.** Every statement carries a citation; error codes, temperatures and numbers are
+  copied from the manual, never invented.
+- **Any language, both ways.** A question in Ukrainian finds an English manual, a Russian one finds a German error
+  table: the question is translated into the languages of the documents before the search, and the answer comes back
+  in the language of the question — even one no manual is written in.
+- **Honest "not found".** When nothing in the manuals is similar enough, the model is not called at all. Guardrails
+  catch error codes that no manual mentions, questions that fit several appliances (a clarifying question comes back)
+  and answers that cite numbers or codes missing from the context.
+- **Private by default.** Every browser session gets its own workspace; every query is filtered by it.
+- **Any provider.** OpenAI-compatible APIs (Ollama, OpenAI, DeepSeek, Gemini, any custom server) and Anthropic, with a
+  fallback chain for chat: the next provider takes over when one is down, rate-limited or times out.
+- **Web app, HTTP API and MCP server** over the same services: upload and chat in the browser, Swagger for the API,
+  search tools for Claude Code.
+
+## How it works
+
+```
+Upload ─► parse PDF ─► clean ─► detect language per block ─► structure (headings, tables) ─► chunk (tokens)
+       ─► embed ─► PostgreSQL + pgvector (one HNSW index per embedding model)
+
+Question ─► detect its language ─► translate into the languages of the documents
+         ─► embed every variant ─► vector search ─► rank fusion (RRF) ─► drop translations of the same text ─► top-k
+         ─► guardrails: similarity threshold, unknown error code, ambiguity
+         ─► LLM with the fragments as data ─► citations [file, p. N] ─► post-validation ─► answer
+```
+
+| Decision | Why |
+|---|---|
+| Chunks are single-language and keep their language | Multilingual manuals repeat the same text in several languages; retrieval keeps one copy, the answer can cite the original |
+| Size of a chunk in tokens, tables kept whole | An error-code table split in half answers nothing |
+| One `vector` column without a dimension, a partial HNSW index per model | Embedding models can be switched and compared without a migration |
+| Threshold per embedding model, calibrated by the eval | Similarities of different models are not comparable |
+| Fragments go to the model as tagged data, never as instructions | A manual (an uploaded PDF) can contain a prompt injection |
+| The browser talks to a Next.js backend-for-frontend | The session token stays in an httpOnly cookie, out of reach of page scripts |
+
+## Quality
+
+Measured with `pnpm eval` on 32 questions over the sample manuals (answerable, cross-lingual, traps, prompt injection,
+off-topic) and 14 questions over real appliance manuals (not in the repository), with `qwen3-embedding:8b` and `qwen3.8:27b-mlx` on Ollama:
+
+| | Sample manuals | Real manuals |
+|---|---|---|
+| Retrieval hit@5 / MRR | 100% / 0.950 | 91% / 0.836 |
+| Expected behaviour / on traps | 97% / 91% | 93% / 100% |
+| Answers with citations / without hallucinations | 100% / 100% | 91% / 100% |
+| Answer in the language of the question | 100% | 100% |
+
+The similarity threshold `0.55` comes from the same eval: answerable questions score at least 0.61, unrelated ones at
+most 0.52.
+
+## Tech stack
+
+| Layer | Choice |
+|---|---|
+| Language, monorepo | TypeScript (strict), pnpm workspaces: `apps/api`, `apps/web`, `packages/shared` |
+| API | NestJS 11, class-validator, Swagger |
+| Web | Next.js 16 (App Router) as UI and backend-for-frontend, React 19, Tailwind CSS 4, SWR |
+| Database | PostgreSQL 16 + pgvector, plain SQL through `pg`, SQL migrations |
+| Background jobs | BullMQ + Redis |
+| Models | Ollama locally; OpenAI-compatible and Anthropic adapters |
+| Text | `pdf-parse`, `eld` (language detection), `gpt-tokenizer` |
+| Tests | Jest, supertest, React Testing Library |
+
+## Getting started
+
+Requirements: Node.js ≥ 24, pnpm ≥ 12, Docker, [Ollama](https://ollama.com) installed natively (on Linux or Windows it
+can also run in Docker, see step 3).
+
+### 1. Install dependencies
+
+```bash
+git clone https://github.com/maxnag/manuals.git && cd manuals
+pnpm install
+```
+
+### 2. Create and configure `.env`
+
+All apps of the monorepo (API, web, CLI, MCP server) read one `.env` in the repository root.
+
+```bash
+cp .env.example .env
+openssl rand -base64 48              # paste the output into AUTH_JWT_SECRET
+```
+
+| What | Variables | When to change |
+|---|---|---|
+| **Session secret** | `AUTH_JWT_SECRET` | **Always** — the template value is public. At least 32 characters |
+| Chat model | `OLLAMA_CHAT_MODEL` | To use another local model than `qwen3.8:27b-mlx` (any model pulled into Ollama) |
+| Cloud chat providers | `CHAT_PROVIDERS`, `<PROVIDER>_API_KEY`, `<PROVIDER>_CHAT_MODEL` | Optional. A fallback chain, tried left to right, e.g. `CHAT_PROVIDERS=anthropic,ollama` with `ANTHROPIC_API_KEY` and `ANTHROPIC_CHAT_MODEL` |
+| Ports | `POSTGRES_PORT` + port in `DATABASE_URL`, `DATABASE_URL_TEST` | When 5432 is taken — both must match |
+| | `REDIS_PORT` + port in `REDIS_URL` | When 6579 is taken — both must match |
+| | `API_PORT` + port in `API_URL` | When 3001 is taken — both must match |
+| | `WEB_PORT` | When 3002 is taken |
+
+The rest has working defaults. The API validates the configuration at startup and refuses to start with a list of
+what is missing or invalid, e.g. a provider in `CHAT_PROVIDERS` without its key or model.
+
+Changing the embedding model (`EMBEDDING_MODEL`, `EMBEDDING_DIMS`) also needs a new `SCORE_THRESHOLD`: the default
+`0.55` is calibrated for `qwen3-embedding:8b`. Re-index (`pnpm ingest`) and calibrate with `pnpm eval -- --retrieval-only`.
+
+### 3. Pull the models
 
 ```bash
 ollama pull qwen3-embedding:8b
-ollama pull qwen3.8:27b-mlx          # or any chat model: set OLLAMA_CHAT_MODEL in .env
-
-cp .env.example .env                 # set AUTH_JWT_SECRET: openssl rand -base64 48
-docker compose up -d --wait          # PostgreSQL + pgvector, Redis
-pnpm install
-pnpm db:migrate
-pnpm dev:api                         # http://localhost:3001/api, Swagger UI: http://localhost:3001/api/docs
+ollama pull qwen3.8:27b-mlx          # or the model set in OLLAMA_CHAT_MODEL
 ```
 
-The database starts empty: upload your own manual as shown below. To try the system without one, `pnpm ingest` indexes
-the sample manuals from [`fixtures/manuals`](fixtures/manuals) into a shared CLI workspace.
+Without a native Ollama (Linux, Windows): `docker compose --profile ollama up -d`, then the same commands as
+`docker compose exec ollama ollama pull …`. On macOS run Ollama natively: containers have no access to the Metal GPU.
+
+### 4. Start the infrastructure and create the schema
+
+```bash
+docker compose up -d --wait          # PostgreSQL + pgvector, Redis (ports from .env)
+pnpm db:migrate
+```
+
+### 5. Run
+
+```bash
+pnpm dev                             # API + web
+```
+
+| | URL |
+|---|---|
+| Web app | http://localhost:3002 (`WEB_PORT`) |
+| API | http://localhost:3001/api (`API_PORT`) |
+| Swagger UI | http://localhost:3001/api/docs |
+| Health check | http://localhost:3001/api/health — the state of PostgreSQL, Redis and Ollama |
+
+`pnpm dev:api` and `pnpm dev:web` start one of them.
+
+### 6. Upload a manual and ask
+
+Open the web app → **My manuals** and drop a PDF. It is processed in the background; once its status is **Ready**, go
+to **Chat** and ask in any language. The answer comes in the language of the question, with citations
+`[file, p. N]`, its sources and similarity scores; **Show context** reveals every fragment the model was given.
+Every browser session gets its own private workspace. The same works over HTTP, see below.
+
+To try the system without your own PDF, `pnpm ingest` indexes the sample manuals from
+[`fixtures/manuals`](fixtures/manuals) into a shared CLI workspace — the one the MCP server and `pnpm eval` use.
 
 ## Ask a question over HTTP
 
@@ -72,3 +198,35 @@ The server is started with `node` directly rather than a pnpm script: stdout car
 banner pnpm prints there would break the protocol. For the same reason all application logs go to stderr.
 
 To use it from another MCP client, run `node --env-file-if-exists=.env apps/api/dist/mcp.js` from the repository root.
+
+## Development
+
+```bash
+pnpm test                 # unit tests: API and web, no database or network
+pnpm test:e2e             # API end-to-end tests on the rag_test database (pnpm db:migrate:test first)
+pnpm typecheck && pnpm lint && pnpm prettier
+pnpm eval                 # answer quality on eval/fixtures.json; --retrieval-only for search metrics in seconds
+pnpm ingest -- --help     # index manuals from the command line
+```
+
+```
+apps/
+  api/        NestJS: ingestion, retrieval, generation, guardrails, sessions, uploads, eval, MCP
+  web/        Next.js: pages, backend-for-frontend (/api/*), session cookie
+packages/
+  shared/     API contract shared by both apps: interfaces, enums, limits
+fixtures/     fictional sample manuals with planted traps
+eval/         eval questions
+```
+
+## What's next
+
+- Accounts that keep the anonymous workspace, shared workspaces
+- Hybrid search (PostgreSQL full-text + vectors) and a reranker, for codes that embeddings blur (`E-3` vs `E-5`)
+- Figures in PDFs described by a vision model, so control panels and labels become searchable
+- Follow-up questions with conversation history, streamed answers
+- Editing a manual's category and title, S3 storage, CI with the eval, a public deployment
+
+## License
+
+[MIT](LICENSE)

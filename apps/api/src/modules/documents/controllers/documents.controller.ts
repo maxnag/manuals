@@ -29,9 +29,8 @@ import {
   ApiUnauthorizedResponse
 } from '@nestjs/swagger';
 
-import { IDocument } from '@manuals/shared';
+import { DOCUMENT_UPLOAD_MAX_BYTES, IDocument } from '@manuals/shared';
 
-import { DOCUMENT_UPLOAD_MAX_BYTES } from '../../../constants';
 import { WorkspaceId } from '../../auth/decorators/workspace-id.decorator';
 import { WorkspaceGuard } from '../../auth/guards/workspace.guard';
 import { DocumentUploadDTO } from '../DTOs/document.d-t-o';
@@ -72,7 +71,7 @@ export class DocumentsController {
         file: { type: 'string', format: 'binary', description: 'PDF, up to 50 MB' },
         category: { type: 'string', example: 'induction_hob' },
         title: { type: 'string', example: 'Electrolux EIV63440BW' },
-        languages: { type: 'string', example: 'ru,uk', description: 'Languages to keep from a multilingual manual' }
+        languages: { type: 'string', example: 'en,uk', description: 'Languages to keep from a multilingual manual' }
       }
     }
   })

@@ -18,7 +18,7 @@ const WEB_FILES = ['apps/web/**/*.{ts,tsx}'];
  */
 // eslint-disable-next-line import-x/no-named-as-default-member
 const { configs: nextConfigs } = nextPlugin;
-const TEST_FILES = ['**/*.spec.ts', '**/*.e2e-spec.ts'];
+const TEST_FILES = ['**/*.spec.ts', '**/*.spec.tsx', '**/*.e2e-spec.ts'];
 const MAX_PARAMS_MESSAGE = 'More than 5 parameters — pass a single readonly params object instead (.claude/rules/code-style.md).';
 
 const numberCastUnaryPlus = {

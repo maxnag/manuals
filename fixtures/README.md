@@ -12,7 +12,7 @@ Document metadata lives in the YAML frontmatter (`title`, `category`, `languages
 | File                              | Category     | Languages    | What it exercises                                                                                       |
 | --------------------------------- | ------------ | ------------ | ------------------------------------------------------------------------------------------------------- |
 | `oven-fictio-ko60.md`             | `oven`       | RU           | Tables of modes, temperatures and error codes; reset procedure                                          |
-| `washer-fictio-aquawave-wm8.md`   | `washing`    | EN           | Cross-lingual retrieval (question in RU → text in EN); prompt injection                                 |
+| `washer-fictio-aquawave-wm8.md`   | `washing`    | EN           | Cross-lingual retrieval (question in UK → text in EN); prompt injection                                 |
 | `microwave-fictio-lumen-mw25.md`  | `microwave`  | RU + EN + DE | Language duplicates (safety section in 3 languages); error codes in DE only; "answer is in a figure"    |
 | `dishwasher-fictio-clara-dw45.md` | `dishwasher` | UK           | Close-language retrieval (RU ↔ UK); error codes **without a dash** (`E15`, not `E-15`); two-digit codes |
 

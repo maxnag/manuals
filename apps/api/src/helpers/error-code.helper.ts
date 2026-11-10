@@ -51,7 +51,7 @@ const toLatin = (letters: string): string | null => {
 
 /**
  * Canonical form of one matched candidate: "E-15", "E 15", "Е15" (Cyrillic) → "E15".
- * A Cyrillic candidate separated by a space ("С 10" — "from 10" in Russian) is a word, not a code
+ * A Cyrillic candidate separated by a space ("С 10" — "from 10" in Ukrainian) is a word, not a code
  *
  * @param {string} letters
  * @param {string} separator

@@ -52,12 +52,12 @@ export class LanguageDetectorService implements OnModuleInit {
 
   /**
    * Every candidate language of a text, best first; empty when the text has too few letters to tell.
-   * On one- or two-word texts the right language is often a near tie with a neighbour (ru / bg, en / es) —
+   * On one- or two-word texts the right language is often a near tie with a neighbor (uk / bg, en / es) —
    * the caller can break such ties with what it knows about the context
    *
    * @param {string} text
    *
-   * @throws {Error} If called before the module is initialised
+   * @throws {Error} If called before the module is initialized
    *
    * @returns {ILanguageScore[]}
    */

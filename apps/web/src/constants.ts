@@ -32,3 +32,13 @@ export const BFF_FORWARDED_REQUEST_HEADERS: readonly string[] = ['content-type',
  * Response headers passed back to the browser
  */
 export const BFF_FORWARDED_RESPONSE_HEADERS: readonly string[] = ['content-type'];
+
+/**
+ * How often the manuals page re-reads the list while a document is queued or processing
+ */
+export const DOCUMENTS_POLL_INTERVAL_MS = 2000;
+
+/**
+ * Comma-separated ISO 639-1 codes, the format of the languages field of an upload; mirrors the API validation
+ */
+export const UPLOAD_LANGUAGES_PATTERN = '[a-z]{2}(,[a-z]{2})*';

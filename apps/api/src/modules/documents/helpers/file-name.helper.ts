@@ -1,6 +1,6 @@
 import path from 'node:path';
 
-import { DOCUMENT_SOURCE_FILE_MAX_LENGTH } from '../../../constants';
+import { DOCUMENT_SOURCE_FILE_MAX_LENGTH } from '@manuals/shared';
 
 /**
  * Name an upload is stored and cited under: the client-supplied name without any path or control characters

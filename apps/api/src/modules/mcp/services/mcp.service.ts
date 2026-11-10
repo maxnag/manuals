@@ -3,16 +3,9 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { z } from 'zod';
 
-import { GuardrailCodeEnum } from '@manuals/shared';
+import { CHAT_CATEGORY_MAX_LENGTH, CHAT_QUESTION_MAX_LENGTH, GuardrailCodeEnum } from '@manuals/shared';
 
-import {
-  CHAT_CATEGORY_MAX_LENGTH,
-  CHAT_QUESTION_MAX_LENGTH,
-  MCP_SERVER_NAME,
-  MCP_SERVER_VERSION,
-  MCP_TOOL_CATEGORIES,
-  MCP_TOOL_SEARCH
-} from '../../../constants';
+import { MCP_SERVER_NAME, MCP_SERVER_VERSION, MCP_TOOL_CATEGORIES, MCP_TOOL_SEARCH } from '../../../constants';
 import { EnvType } from '../../config/helpers/env.helper';
 import { IRankedChunk } from '../../search/interfaces/search.interface';
 import { RetrievalService } from '../../search/services/retrieval.service';

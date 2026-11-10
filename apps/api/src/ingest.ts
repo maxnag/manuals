@@ -27,7 +27,7 @@ const USAGE = `Usage: pnpm ingest [-- options]
   --category <name>    category of the files; overrides the frontmatter (required for PDFs)
   --title <title>      title override
   --workspace <uuid>   workspace (default: ${DEFAULT_WORKSPACE_ID})
-  --languages <list>   comma-separated ISO 639-1 codes to keep, e.g. "ru,en"
+  --languages <list>   comma-separated ISO 639-1 codes to keep, e.g. "uk,en"
   --dry-run            parse and chunk only: no embeddings, no database writes
   --force              re-embed every chunk, ignoring stored embeddings
   --show-chunks        print every chunk (with --dry-run)

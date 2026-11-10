@@ -19,7 +19,7 @@
     "eval": "pnpm --filter @manuals/shared build && pnpm --filter @manuals/api build && pnpm --filter @manuals/api eval",
     "test": "pnpm --filter @manuals/shared build && pnpm -r test",
     "test:e2e": "pnpm --filter @manuals/shared build && pnpm --filter @manuals/api test:e2e",
-    "test:coverage": "pnpm --filter @manuals/shared build && pnpm --filter @manuals/api test:coverage",
+    "test:coverage": "pnpm --filter @manuals/shared build && pnpm -r test:coverage",
     "typecheck": "pnpm --filter @manuals/shared build && pnpm -r typecheck",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",

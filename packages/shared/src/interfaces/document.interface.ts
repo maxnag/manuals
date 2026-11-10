@@ -101,7 +101,7 @@ export interface IDocumentUpload {
   readonly title?: string;
 
   /**
-   * Comma-separated ISO 639-1 languages to keep from a multilingual manual, e.g. "ru,uk"; all when omitted
+   * Comma-separated ISO 639-1 languages to keep from a multilingual manual, e.g. "en,uk"; all when omitted
    *
    * @var {string}
    */
