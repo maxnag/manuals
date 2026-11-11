@@ -289,6 +289,14 @@ export const INGEST_FORMAT_BY_EXTENSION: Readonly<Record<string, DocumentFormatE
 export const INGEST_DOCUMENT_LANGUAGE_MIN_LETTERS = 40;
 
 /**
+ * A language is a language of the document only with at least this share of the letters of its most used language.
+ * Captions under pictures, a foreign sentence or a brand slogan are not: in real manuals such noise stays below 3% of the
+ * leading language, while every language of a multilingual manual is above 45%. Measured against the leading language,
+ * not the whole text, so a manual in twenty languages (5% of the text each) keeps all of them
+ */
+export const INGEST_DOCUMENT_LANGUAGE_MIN_LEADER_SHARE = 0.1;
+
+/**
  * A PDF page with fewer letters is probably a scan or a full-page picture
  */
 export const PDF_MIN_LETTERS_PER_TEXT_PAGE = 20;

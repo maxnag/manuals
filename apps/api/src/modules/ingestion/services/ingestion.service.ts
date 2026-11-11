@@ -5,7 +5,11 @@ import path from 'node:path';
 
 import { ChunkTypeEnum, DocumentFormatEnum, IngestOutcomeEnum } from '@manuals/shared';
 
-import { INGEST_DOCUMENT_LANGUAGE_MIN_LETTERS, INGEST_FORMAT_BY_EXTENSION } from '../../../constants';
+import {
+  INGEST_DOCUMENT_LANGUAGE_MIN_LEADER_SHARE,
+  INGEST_DOCUMENT_LANGUAGE_MIN_LETTERS,
+  INGEST_FORMAT_BY_EXTENSION
+} from '../../../constants';
 import { sha256 } from '../../../helpers/hash.helper';
 import { countTokens } from '../../../helpers/token.helper';
 import { EnvType } from '../../config/helpers/env.helper';
@@ -282,9 +286,7 @@ export class IngestionService {
         : markdownToBlocks(parsed.pages[0]?.text ?? '');
     const letters = blocks.map(block => this.letterCount(block.text));
     const raw = blocks.map(block => this.languageDetectorService.detect(block.text));
-    const documentLanguages = new Set(
-      raw.filter((language, index) => language !== null && (letters[index] ?? 0) >= INGEST_DOCUMENT_LANGUAGE_MIN_LETTERS)
-    );
+    const documentLanguages = this.documentLanguages(raw, letters);
     const detected = raw.map(language =>
       language !== null && (documentLanguages.size === 0 || documentLanguages.has(language)) ? language : null
     );
@@ -292,6 +294,36 @@ export class IngestionService {
     const fallback = this.mostCommon(detected);
 
     return blocks.map((block, index) => ({ ...block, language: voted[index] ?? fallback }));
+  }
+
+  /**
+   * Languages the document is written in: the languages of blocks long enough to trust, each with a meaningful share
+   * of the letters of the most used one. A block in another language that does not reach that share (an English caption
+   * in a Romanian-Ukrainian manual) loses its language and takes the one of its section
+   *
+   * @param {(string | null)[]} raw Language detected for each block
+   * @param {number[]} letters Letters of each block
+   *
+   * @returns {ReadonlySet<string>}
+   */
+  private documentLanguages(raw: readonly (string | null)[], letters: readonly number[]): ReadonlySet<string> {
+    const lettersByLanguage = new Map<string, number>();
+
+    raw.forEach((language, index) => {
+      const count = letters[index] ?? 0;
+
+      if (language !== null && count >= INGEST_DOCUMENT_LANGUAGE_MIN_LETTERS) {
+        lettersByLanguage.set(language, (lettersByLanguage.get(language) ?? 0) + count);
+      }
+    });
+
+    const leaderLetters = Math.max(0, ...lettersByLanguage.values());
+
+    return new Set(
+      [...lettersByLanguage]
+        .filter(([, count]) => count >= leaderLetters * INGEST_DOCUMENT_LANGUAGE_MIN_LEADER_SHARE)
+        .map(([language]) => language)
+    );
   }
 
   /**
