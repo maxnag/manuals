@@ -23,6 +23,12 @@ interface IChatFormProps {
   readonly asking: boolean;
 
   /**
+   * Whether questions need an API key the workspace has not stored; the form is locked
+   * @var {boolean}
+   */
+  readonly blocked?: boolean;
+
+  /**
    * Whether there is a history to clear
    *
    * @var {boolean}
@@ -52,8 +58,9 @@ interface IChatFormProps {
  *
  * @returns {ReactNode}
  */
-export const ChatForm = ({ categories, asking, canClear, onAsk, onClear }: IChatFormProps): ReactNode => {
+export const ChatForm = ({ categories, asking, blocked = false, canClear, onAsk, onClear }: IChatFormProps): ReactNode => {
   const [question, setQuestion] = useState('');
+  const locked = asking || blocked;
   const [category, setCategory] = useState('');
   const questionRef = useRef<HTMLTextAreaElement>(null);
 
@@ -62,7 +69,7 @@ export const ChatForm = ({ categories, asking, canClear, onAsk, onClear }: IChat
 
     const asked = question.trim();
 
-    if (!asked || asking) {
+    if (!asked || locked) {
       return;
     }
 
@@ -91,7 +98,7 @@ export const ChatForm = ({ categories, asking, canClear, onAsk, onClear }: IChat
         rows={3}
         maxLength={CHAT_QUESTION_MAX_LENGTH}
         value={question}
-        disabled={asking}
+        disabled={locked}
         onChange={event => setQuestion(event.target.value)}
         onKeyDown={onKeyDown}
         placeholder="e.g. What does error E-5 mean?"
@@ -100,7 +107,7 @@ export const ChatForm = ({ categories, asking, canClear, onAsk, onClear }: IChat
       <div className="flex flex-wrap items-center gap-3">
         <select
           value={category}
-          disabled={asking}
+          disabled={locked}
           onChange={event => setCategory(event.target.value)}
           className="rounded border border-zinc-300 bg-white px-2 py-1.5 text-sm disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900">
           <option value="">All manuals</option>
@@ -112,7 +119,7 @@ export const ChatForm = ({ categories, asking, canClear, onAsk, onClear }: IChat
         </select>
         <button
           type="submit"
-          disabled={asking || !question.trim()}
+          disabled={locked || !question.trim()}
           className="rounded bg-zinc-900 px-4 py-1.5 text-sm font-medium text-white disabled:opacity-40 dark:bg-zinc-100 dark:text-zinc-900">
           {asking ? 'Answering…' : 'Ask'}
         </button>

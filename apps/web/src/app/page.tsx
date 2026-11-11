@@ -5,7 +5,9 @@ import type { ReactNode } from 'react';
 
 import { ChatExchange } from '../components/chat-exchange';
 import { ChatForm } from '../components/chat-form';
+import { KeyRequiredBanner } from '../components/key-required-banner';
 import { useChat } from '../hooks/use-chat';
+import { useProviderSettings } from '../hooks/use-provider-settings';
 
 /**
  * Chat: a question about the account's manuals, optionally restricted to one category. Questions go one at a time;
@@ -15,6 +17,7 @@ import { useChat } from '../hooks/use-chat';
  */
 const ChatPage = (): ReactNode => {
   const { categories, categoriesError, isLoading, exchanges, asking, ask, clear } = useChat();
+  const { keyRequired } = useProviderSettings();
 
   if (isLoading) {
     return <p className="text-sm text-zinc-500">Loading…</p>;
@@ -27,6 +30,7 @@ const ChatPage = (): ReactNode => {
   if (!categories?.length) {
     return (
       <div className="space-y-2 py-12 text-center">
+        {keyRequired && <KeyRequiredBanner action="upload manuals and ask questions" />}
         <h1 className="text-xl font-semibold">Ask your manuals</h1>
         <p className="text-sm text-zinc-500">There is nothing to ask about yet: no manual is ready.</p>
         <Link
@@ -47,9 +51,12 @@ const ChatPage = (): ReactNode => {
         </p>
       </div>
 
+      {keyRequired && <KeyRequiredBanner action="ask questions" />}
+
       <ChatForm
         categories={categories}
         asking={asking}
+        blocked={keyRequired}
         canClear={exchanges.length > 0}
         onAsk={chatRequest => void ask(chatRequest)}
         onClear={clear}

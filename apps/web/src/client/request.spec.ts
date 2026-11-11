@@ -1,12 +1,16 @@
 /**
  * @jest-environment node
  */
+import { navigate } from './navigate';
 import { request } from './request';
 import { RequestError } from './request-error';
+
+jest.mock('./navigate');
 
 describe('request (unit)', () => {
   afterEach(() => {
     jest.restoreAllMocks();
+    jest.mocked(navigate).mockReset();
   });
 
   it('calls the BFF under /api and returns the parsed JSON', async () => {
@@ -30,6 +34,38 @@ describe('request (unit)', () => {
 
     expect(failure).toBeInstanceOf(RequestError);
     expect(failure).toEqual(expect.objectContaining({ status: 409, message: 'Still processing', name: 'RequestError' }));
+  });
+
+  it('keeps the machine-readable code of the API, so the page can tell a missing key from other failures', async () => {
+    jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(
+        Response.json({ statusCode: 409, code: 'provider_key_missing', message: 'Add your API key in the settings' }, { status: 409 })
+      );
+
+    await expect(request('chat')).rejects.toEqual(
+      expect.objectContaining({ status: 409, code: 'provider_key_missing', message: 'Add your API key in the settings' })
+    );
+  });
+
+  it('sends the browser to the sign-in page when the session is refused: no cookie, an expired token, a deleted account', async () => {
+    jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(Response.json({ statusCode: 401, code: 'invalid_session', message: 'Sign in first' }, { status: 401 }));
+
+    await expect(request('documents')).rejects.toEqual(expect.objectContaining({ status: 401, code: 'invalid_session' }));
+    expect(navigate).toHaveBeenCalledWith('/login');
+  });
+
+  it('stays on the page for any other 401, e.g. a wrong password', async () => {
+    jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(
+        Response.json({ statusCode: 401, code: 'invalid_credentials', message: 'Invalid email or password' }, { status: 401 })
+      );
+
+    await expect(request('auth/login', { method: 'POST' })).rejects.toThrow('Invalid email or password');
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it('joins the messages of a validation error', async () => {

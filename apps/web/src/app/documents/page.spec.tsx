@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { SWRConfig } from 'swr';
 
-import { DocumentStatusEnum, type IDocument } from '@manuals/shared';
+import { DocumentStatusEnum, type IDocument, type IProviderSettingsResponse } from '@manuals/shared';
 
 import { request } from '../../client/request';
 import { RequestError } from '../../client/request-error';
@@ -38,7 +38,16 @@ const doc = (overrides: Partial<IDocument> = {}): IDocument => ({
  * Fake API behind the mocked request(): the list is what the test sets, an upload answers with the given document;
  * both are reset before every test
  */
-const api = { documents: [] as IDocument[], uploaded: doc() };
+const api = {
+  documents: [] as IDocument[],
+  uploaded: doc(),
+  settings: { providers: [], server_fallback: true } as IProviderSettingsResponse
+};
+
+/**
+ * Settings of a server that lends its providers: no key is required, so nothing is locked
+ */
+const SETTINGS: IProviderSettingsResponse = { providers: [], server_fallback: true };
 
 /**
  * Renders the page with its own SWR cache, so tests do not share data
@@ -78,8 +87,13 @@ const listReads = (): number => jest.mocked(request).mock.calls.filter(([path, i
 describe('DocumentsPage (unit)', () => {
   beforeEach(() => {
     api.documents = [];
+    api.settings = SETTINGS;
     api.uploaded = doc({ id: 'new', source_file: 'hob.pdf', title: null, category: 'hob', status: DocumentStatusEnum.PENDING });
     jest.mocked(request).mockImplementation((path: string, init?: RequestInit) => {
+      if (path === 'settings/providers') {
+        return Promise.resolve(api.settings);
+      }
+
       if (path === 'documents' && init?.method === 'POST') {
         api.documents = [api.uploaded, ...api.documents];
 
@@ -98,6 +112,15 @@ describe('DocumentsPage (unit)', () => {
 
   afterEach(() => {
     jest.resetAllMocks();
+  });
+
+  it('locks the upload and says why when a key is required and none is stored', async () => {
+    api.settings = { providers: [], server_fallback: false };
+    renderPage();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Add your API key to upload manuals');
+    expect(screen.getByRole('link', { name: 'Open settings' })).toHaveAttribute('href', '/settings');
+    expect(screen.getByLabelText(/Category/)).toBeDisabled();
   });
 
   it('says there are no manuals yet', async () => {

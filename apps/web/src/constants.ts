@@ -42,12 +42,17 @@ export const AUTH_REFRESH_AFTER_SHARE = 0.5;
 /**
  * API resources the browser may reach through the BFF; auth has its own routes that set the cookie, health stays server-side
  */
-export const BFF_RESOURCES: ReadonlySet<string> = new Set(['documents', 'chat', 'categories']);
+export const BFF_RESOURCES: ReadonlySet<string> = new Set(['documents', 'chat', 'categories', 'settings']);
 
 /**
- * Longest proxied path, in segments: a collection or one item of it (documents/:id)
+ * Longest proxied path, in segments: an item of a nested collection (settings/providers/:provider)
  */
-export const BFF_MAX_PATH_SEGMENTS = 2;
+export const BFF_MAX_PATH_SEGMENTS = 3;
+
+/**
+ * Methods whose request body the BFF forwards: uploads and questions (POST), stored API keys (PUT)
+ */
+export const BFF_METHODS_WITH_BODY: ReadonlySet<string> = new Set(['POST', 'PUT']);
 
 /**
  * Request headers forwarded to the API; the multipart boundary of an upload lives in content-type
@@ -73,6 +78,57 @@ export const DOCUMENTS_CACHE_KEY = 'documents';
  * SWR cache key of the categories the chat can be restricted to
  */
 export const CATEGORIES_CACHE_KEY = 'categories';
+
+/**
+ * SWR cache key of the provider settings; the settings page and the "add your key" banners share it
+ */
+export const SETTINGS_CACHE_KEY = 'settings';
+
+/**
+ * Page where the user stores an API key
+ */
+export const SETTINGS_PATH = '/settings';
+
+/**
+ * Where a provider issues API keys, linked from the key field
+ */
+export const SETTINGS_KEY_PAGES: Readonly<Record<string, string>> = { openai: 'https://platform.openai.com/api-keys' };
+
+/**
+ * Input tokens of a typical question: the system prompt, up to five manual fragments and the question, plus its
+ * translation. A rough estimate for comparing models, not a bill
+ */
+export const COST_QUESTION_INPUT_TOKENS = 3000;
+
+/**
+ * Output tokens of a typical question: the answer with citations and the reasoning of a reasoning model
+ */
+export const COST_QUESTION_OUTPUT_TOKENS = 800;
+
+/**
+ * Questions a price is quoted for: a price per question is a fraction of a cent, which says nothing to anyone
+ */
+export const COST_QUESTIONS_PER_QUOTE = 1000;
+
+/**
+ * Tokens of a typical manual page
+ */
+export const COST_PAGE_TOKENS = 500;
+
+/**
+ * Pages an indexing price is quoted for
+ */
+export const COST_PAGES_PER_QUOTE = 100;
+
+/**
+ * Prices are per million tokens, as providers bill them
+ */
+export const COST_TOKENS_PER_PRICE_UNIT = 1_000_000;
+
+/**
+ * Smallest amount shown as is; less is shown as "less than a cent"
+ */
+export const COST_MIN_SHOWN_USD = 0.01;
 
 /**
  * Comma-separated ISO 639-1 codes, the format of the languages field of an upload; mirrors the API validation

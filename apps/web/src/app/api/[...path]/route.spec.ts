@@ -3,7 +3,7 @@
  */
 import { NextRequest } from 'next/server';
 
-import { DELETE, GET, POST } from './route';
+import { DELETE, GET, POST, PUT } from './route';
 
 const API = 'http://api.test/api';
 
@@ -84,7 +84,7 @@ describe('BFF /api/[...path] (unit)', () => {
     it.each([
       ['sessions', ['sessions']],
       ['health', ['health']],
-      ['a resource deeper than one item', ['documents', 'a', 'b']],
+      ['a path deeper than an item of a nested collection', ['settings', 'providers', 'openai', 'x']],
       ['a path traversal segment', ['documents', '..']],
       ['an encoded slash', ['documents', '..%2Fhealth']],
       ['no path at all', []]
@@ -102,7 +102,9 @@ describe('BFF /api/[...path] (unit)', () => {
       ['documents', ['documents']],
       ['one document', ['documents', '3f2b8c1e-0000-4000-8000-000000000000']],
       ['chat', ['chat']],
-      ['categories', ['categories']]
+      ['categories', ['categories']],
+      ['the settings', ['settings', 'providers']],
+      ['the key of one provider', ['settings', 'providers', 'openai']]
     ])('forwards %s', async (_name, path) => {
       const fetchSpy = fakeAPI(() => Response.json([]));
 
@@ -152,6 +154,26 @@ describe('BFF /api/[...path] (unit)', () => {
 
       expect(init.method).toBe('POST');
       expect(new TextDecoder().decode(init.body as ArrayBuffer)).toBe('{"question":"E-5?"}');
+    });
+
+    it('forwards the body of a PUT: a stored API key reaches the API', async () => {
+      const fetchSpy = fakeAPI(() => Response.json({ providers: [], server_fallback: false }));
+
+      await PUT(
+        browserRequest('/api/settings/providers/openai', {
+          method: 'PUT',
+          cookie: 'manuals_session=token',
+          headers: { 'content-type': 'application/json' },
+          body: '{"chat_model_id":3}'
+        }),
+        context('settings', 'providers', 'openai')
+      );
+
+      const [[url, init]] = apiCalls(fetchSpy) as [[string, RequestInit]];
+
+      expect(url).toBe(`${API}/settings/providers/openai`);
+      expect(init.method).toBe('PUT');
+      expect(new TextDecoder().decode(init.body as ArrayBuffer)).toBe('{"chat_model_id":3}');
     });
 
     it('sends no body with a DELETE and passes 204 through', async () => {

@@ -13,20 +13,26 @@ const EMPTY_VALUES: Readonly<Record<UploadFieldType, string>> = { category: '', 
 
 /**
  * State of the PDF upload form: the form is locked while a file is being sent or a manual is still processing, so
- * manuals go one at a time; it keeps its fields after sending, and the page resets it by recreating it
+ * manuals go one at a time, and while the workspace needs an API key it has not stored; it keeps its fields after
+ * sending, and the page resets it by recreating it
  *
  * @param {IDocument | undefined} processing A manual that is still queued or processing
  * @param {(document: IDocument) => void} onUploaded Called with the accepted document
+ * @param {boolean} blocked Whether uploads need an API key the workspace has not stored
  *
  * @returns {IUploadFormState}
  */
-export const useUploadForm = (processing: IDocument | undefined, onUploaded: (document: IDocument) => void): IUploadFormState => {
+export const useUploadForm = (
+  processing: IDocument | undefined,
+  onUploaded: (document: IDocument) => void,
+  blocked = false
+): IUploadFormState => {
   const [file, setFile] = useState<File | null>(null);
   const [values, setValues] = useState(EMPTY_VALUES);
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const locked = busy || processing !== undefined;
+  const locked = busy || processing !== undefined || blocked;
 
   const pickFile = (picked: File | undefined): void => {
     if (!picked) {

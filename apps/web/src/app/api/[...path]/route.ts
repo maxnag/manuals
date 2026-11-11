@@ -6,6 +6,7 @@ import {
   BFF_FORWARDED_REQUEST_HEADERS,
   BFF_FORWARDED_RESPONSE_HEADERS,
   BFF_MAX_PATH_SEGMENTS,
+  BFF_METHODS_WITH_BODY,
   BFF_RESOURCES,
   SESSION_COOKIE_NAME
 } from '../../../constants';
@@ -128,7 +129,7 @@ const handle = async (request: NextRequest, context: RouteContext<'/api/[...path
     url: `${apiURL(path.join('/'))}${request.nextUrl.search}`,
     method: request.method,
     headers,
-    body: request.method === 'POST' ? await request.arrayBuffer() : undefined
+    body: BFF_METHODS_WITH_BODY.has(request.method) ? await request.arrayBuffer() : undefined
   };
 
   try {
@@ -155,4 +156,4 @@ const handle = async (request: NextRequest, context: RouteContext<'/api/[...path
   }
 };
 
-export { handle as GET, handle as POST, handle as DELETE };
+export { handle as GET, handle as POST, handle as PUT, handle as DELETE };

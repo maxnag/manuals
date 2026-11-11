@@ -38,6 +38,9 @@ const RootLayout = async ({ children }: Readonly<{ children: ReactNode }>): Prom
                 <Link href="/documents" className="hover:underline">
                   My manuals
                 </Link>
+                <Link href="/settings" className="hover:underline">
+                  Settings
+                </Link>
                 <span className="ml-auto text-zinc-600 dark:text-zinc-400">
                   {user.first_name} {user.last_name}
                 </span>

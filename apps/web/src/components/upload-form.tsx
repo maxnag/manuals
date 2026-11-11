@@ -31,6 +31,12 @@ interface IUploadFormProps {
    * @var {IDocument | undefined}
    */
   readonly processing: IDocument | undefined;
+
+  /**
+   * Whether uploads need an API key the workspace has not stored; the form stays locked
+   * @var {boolean}
+   */
+  readonly blocked?: boolean;
 }
 
 /**
@@ -41,8 +47,12 @@ interface IUploadFormProps {
  *
  * @returns {ReactNode}
  */
-export const UploadForm = ({ categories, onUploaded, processing }: IUploadFormProps): ReactNode => {
-  const { file, values, dragging, busy, locked, error, dropZone, pickFile, change, submit } = useUploadForm(processing, onUploaded);
+export const UploadForm = ({ categories, onUploaded, processing, blocked = false }: IUploadFormProps): ReactNode => {
+  const { file, values, dragging, busy, locked, error, dropZone, pickFile, change, submit } = useUploadForm(
+    processing,
+    onUploaded,
+    blocked
+  );
 
   return (
     <form

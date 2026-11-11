@@ -1,3 +1,7 @@
+import { APIErrorCodeEnum } from '@manuals/shared';
+
+import { AUTH_LOGIN_PATH } from '../constants';
+import { navigate } from './navigate';
 import { RequestError } from './request-error';
 
 /**
@@ -10,31 +14,42 @@ interface IErrorBody {
    * @var {string | readonly string[]}
    */
   readonly message?: string | readonly string[];
+
+  /**
+   * Machine-readable code, e.g. "provider_key_missing"
+   *
+   * @var {string}
+   */
+  readonly code?: string;
 }
 
 /**
- * Human-readable message of a failed response
+ * Error of a failed response: the human-readable message and the code of the API
  *
  * @param {Response} response
  *
- * @returns {Promise<string>}
+ * @returns {Promise<RequestError>}
  */
-const readErrorMessage = async (response: Response): Promise<string> => {
+const readError = async (response: Response): Promise<RequestError> => {
   try {
-    const { message } = (await response.json()) as IErrorBody;
+    const { message, code } = (await response.json()) as IErrorBody;
+    const known = typeof code === 'string' ? code : undefined;
 
     if (Array.isArray(message)) {
-      return message.join('; ');
+      return new RequestError(response.status, message.join('; '), known);
     }
 
-    return typeof message === 'string' ? message : response.statusText;
+    return new RequestError(response.status, typeof message === 'string' ? message : response.statusText, known);
   } catch {
-    return response.statusText;
+    return new RequestError(response.status, response.statusText);
   }
 };
 
 /**
- * Calls the API through the BFF: the browser never sees the session token, the cookie travels by itself
+ * Calls the API through the BFF: the browser never sees the session token, the cookie travels by itself.
+ * A refused session (invalid_session: no cookie, an expired token, an account that is gone) sends the browser to
+ * the sign-in page; the BFF has already removed the cookie, so the page does not bounce back. Other 401s, such as
+ * a wrong password, stay on the page
  *
  * @template T
  *
@@ -49,7 +64,13 @@ export const request = async <T>(path: string, init?: RequestInit): Promise<T> =
   const response = await fetch(`/api/${path}`, init);
 
   if (!response.ok) {
-    throw new RequestError(response.status, await readErrorMessage(response));
+    const error = await readError(response);
+
+    if (error.code === APIErrorCodeEnum.INVALID_SESSION) {
+      navigate(AUTH_LOGIN_PATH);
+    }
+
+    throw error;
   }
 
   return response.status === 204 ? (undefined as T) : ((await response.json()) as T);

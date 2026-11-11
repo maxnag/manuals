@@ -3,13 +3,18 @@ import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { SWRConfig } from 'swr';
 
-import type { ICategory, IChatResponse } from '@manuals/shared';
+import type { ICategory, IChatResponse, IProviderSettingsResponse } from '@manuals/shared';
 
 import { request } from '../client/request';
 import { RequestError } from '../client/request-error';
 import ChatPage from './page';
 
 jest.mock('../client/request');
+
+/**
+ * Settings of a server that lends its providers: no key is required, so nothing is locked
+ */
+const SETTINGS: IProviderSettingsResponse = { providers: [], server_fallback: true };
 
 const CATEGORIES: ICategory[] = [
   { category: 'hob', documents: 1, languages: ['en'] },
@@ -62,11 +67,15 @@ const sentQuestion = (index = 0): unknown =>
  * @returns {void}
  */
 const fakeAPI = (answer: (question: string) => Promise<IChatResponse>): void => {
-  jest
-    .mocked(request)
-    .mockImplementation((path: string, init?: RequestInit) =>
-      path === 'categories' ? Promise.resolve(CATEGORIES) : answer((JSON.parse(init?.body as string) as { question: string }).question)
-    );
+  jest.mocked(request).mockImplementation((path: string, init?: RequestInit) => {
+    if (path === 'settings/providers') {
+      return Promise.resolve(SETTINGS);
+    }
+
+    return path === 'categories'
+      ? Promise.resolve(CATEGORIES)
+      : answer((JSON.parse(init?.body as string) as { question: string }).question);
+  });
 };
 
 describe('ChatPage (unit)', () => {
@@ -75,11 +84,23 @@ describe('ChatPage (unit)', () => {
   });
 
   it('sends to "My manuals" when no manual is ready', async () => {
-    jest.mocked(request).mockResolvedValue([]);
+    jest.mocked(request).mockImplementation((path: string) => Promise.resolve(path === 'settings/providers' ? SETTINGS : []));
     renderPage();
 
     expect(await screen.findByRole('link', { name: 'Upload a manual' })).toHaveAttribute('href', '/documents');
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  });
+
+  it('locks the question and says why when a key is required and none is stored', async () => {
+    jest
+      .mocked(request)
+      .mockImplementation((path: string) =>
+        Promise.resolve(path === 'settings/providers' ? { providers: [], server_fallback: false } : CATEGORIES)
+      );
+    renderPage();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Add your API key to ask questions');
+    expect(screen.getByRole('textbox', { name: 'Question' })).toBeDisabled();
   });
 
   it('shows why the categories could not be loaded', async () => {
