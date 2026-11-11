@@ -6,6 +6,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 
 import { SessionKindEnum } from '@manuals/shared';
 
+import { SessionRepository } from '../repositories/session.repository';
 import { SessionService } from './session.service';
 
 const SECRET = 'a-unit-test-secret-of-at-least-thirty-two-characters';
@@ -17,6 +18,7 @@ describe('SessionService (unit)', () => {
   let moduleFixture: TestingModule;
   let sessionService: SessionService;
   let jwtService: JwtService;
+  let sessionRepository: SessionRepository;
 
   beforeEach(async () => {
     const configService = createMock<ConfigService>();
@@ -25,11 +27,16 @@ describe('SessionService (unit)', () => {
 
     moduleFixture = await Test.createTestingModule({
       imports: [JwtModule.register({ secret: SECRET, signOptions: { algorithm: 'HS256' }, verifyOptions: { algorithms: ['HS256'] } })],
-      providers: [SessionService, { provide: ConfigService, useValue: configService }]
+      providers: [
+        SessionService,
+        { provide: SessionRepository, useValue: createMock<SessionRepository>({ isActive: () => Promise.resolve(true) }) },
+        { provide: ConfigService, useValue: configService }
+      ]
     }).compile();
 
     sessionService = moduleFixture.get<SessionService>(SessionService);
     jwtService = moduleFixture.get<JwtService>(JwtService);
+    sessionRepository = moduleFixture.get(SessionRepository);
   });
 
   afterEach(async () => {
@@ -82,6 +89,23 @@ describe('SessionService (unit)', () => {
 
       await expect(verification).rejects.toBeInstanceOf(UnauthorizedException);
       await expect(verification).rejects.toMatchObject({ response: { code: 'invalid_session' } });
+    });
+
+    it('refuses a valid token whose account is gone with 401 invalid_session: a signature alone does not make a session', async () => {
+      const isActiveSpy = jest.spyOn(sessionRepository, 'isActive').mockResolvedValue(false);
+      const verification = sessionService.verify(sign({ sub: USER_ID, workspace_id: WORKSPACE_ID, kind: 'user' }));
+
+      await expect(verification).rejects.toMatchObject({ response: { code: 'invalid_session' } });
+      expect(isActiveSpy).toHaveBeenCalledWith(USER_ID, WORKSPACE_ID);
+    });
+
+    it('does not ask the database about a token that fails its signature', async () => {
+      const isActiveSpy = jest.spyOn(sessionRepository, 'isActive');
+
+      await expect(
+        sessionService.verify(sign({ sub: USER_ID, workspace_id: WORKSPACE_ID, kind: 'user' }, 'x'.repeat(40)))
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(isActiveSpy).not.toHaveBeenCalled();
     });
   });
 });

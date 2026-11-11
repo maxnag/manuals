@@ -16,6 +16,7 @@ import { LoginThrottleService } from '../src/modules/auth/services/login-throttl
 import { PasswordService } from '../src/modules/auth/services/password.service';
 import { DatabaseService } from '../src/modules/database/services/database.service';
 import { WorkspaceGuard } from '../src/modules/session/guards/workspace.guard';
+import { SessionRepository } from '../src/modules/session/repositories/session.repository';
 import { SessionService } from '../src/modules/session/services/session.service';
 
 const DATABASE_URL_TEST = process.env.DATABASE_URL_TEST ?? 'postgres://rag:rag@localhost:5432/rag_test';
@@ -61,6 +62,7 @@ describe('Accounts over HTTP (e2e, rag_test)', () => {
       providers: [
         AuthService,
         SessionService,
+        SessionRepository,
         PasswordService,
         UserRepository,
         WorkspaceGuard,

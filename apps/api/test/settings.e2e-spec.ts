@@ -24,6 +24,7 @@ import { ProviderKeyRepository } from '../src/modules/providers/repositories/pro
 import { ProviderKeyCipherService } from '../src/modules/providers/services/provider-key-cipher.service';
 import { WorkspaceProvidersService } from '../src/modules/providers/services/workspace-providers.service';
 import { WorkspaceGuard } from '../src/modules/session/guards/workspace.guard';
+import { SessionRepository } from '../src/modules/session/repositories/session.repository';
 import { SessionService } from '../src/modules/session/services/session.service';
 import { SettingsController } from '../src/modules/settings/controllers/settings.controller';
 import { SettingsService } from '../src/modules/settings/services/settings.service';
@@ -83,6 +84,7 @@ describe('API keys over HTTP (e2e, rag_test)', () => {
       providers: [
         AuthService,
         SessionService,
+        SessionRepository,
         PasswordService,
         UserRepository,
         WorkspaceGuard,
@@ -134,6 +136,20 @@ describe('API keys over HTTP (e2e, rag_test)', () => {
   it('refuses requests without a valid session token', async () => {
     await request(app.getHttpServer()).get('/api/settings/providers').expect(401);
     await request(app.getHttpServer()).put('/api/settings/providers/openai').send({ api_key: API_KEY, chat_model_id: lunaId }).expect(401);
+  });
+
+  it('refuses the still valid token of a deleted account with 401 before the key reaches the provider', async () => {
+    const auth = await createSession();
+
+    await databaseService.query('DELETE FROM users WHERE id = $1', [userIds.at(-1)]);
+
+    await request(app.getHttpServer()).get('/api/settings/providers').set('Authorization', auth).expect(401);
+    await request(app.getHttpServer())
+      .put('/api/settings/providers/openai')
+      .set('Authorization', auth)
+      .send({ api_key: API_KEY, chat_model_id: lunaId })
+      .expect(401);
+    expect(verifySpy).not.toHaveBeenCalled();
   });
 
   it('lists OpenAI without a key for a new account, and tells that a key is required', async () => {

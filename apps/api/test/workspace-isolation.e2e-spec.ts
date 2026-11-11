@@ -28,6 +28,7 @@ import { CategoriesController } from '../src/modules/search/controllers/categori
 import { SearchRepository } from '../src/modules/search/repositories/search.repository';
 import { SearchService } from '../src/modules/search/services/search.service';
 import { WorkspaceGuard } from '../src/modules/session/guards/workspace.guard';
+import { SessionRepository } from '../src/modules/session/repositories/session.repository';
 import { SessionService } from '../src/modules/session/services/session.service';
 import { IFileStorage } from '../src/modules/storage/interfaces/file-storage.interface';
 
@@ -89,6 +90,7 @@ describe('Workspace isolation over HTTP (e2e, rag_test)', () => {
       providers: [
         AuthService,
         SessionService,
+        SessionRepository,
         PasswordService,
         UserRepository,
         WorkspaceGuard,
@@ -130,6 +132,24 @@ describe('Workspace isolation over HTTP (e2e, rag_test)', () => {
     await request(server).get('/api/documents').expect(401);
     await request(server).get('/api/documents').set('Authorization', 'Bearer not.a.token').expect(401);
     await request(server).get('/api/categories').set('Authorization', 'Basic dXNlcjpwYXNz').expect(401);
+  });
+
+  it('refuses the still valid token of a deleted account with 401 invalid_session on every data route', async () => {
+    const server = app.getHttpServer();
+    const { workspaceId, auth } = await createSession();
+
+    await request(server).get('/api/documents').set('Authorization', auth).expect(200);
+    await databaseService.query('DELETE FROM users WHERE id = (SELECT user_id FROM workspaces WHERE id = $1)', [workspaceId]);
+
+    for (const call of [
+      request(server).get('/api/documents'),
+      request(server).get('/api/categories'),
+      request(server).post('/api/documents').field('category', 'oven').attach('file', PDF, 'oven.pdf')
+    ]) {
+      const response = await call.set('Authorization', auth).expect(401);
+
+      expect(response.body).toMatchObject({ code: 'invalid_session' });
+    }
   });
 
   it('never shows a document of workspace A to workspace B: list, id, delete, categories', async () => {

@@ -9,6 +9,7 @@ import { AUTH_SECONDS_PER_DAY } from '../../../constants';
 import { EnvType } from '../../config/helpers/env.helper';
 import { IAuthContext } from '../interfaces/auth-context.interface';
 import { ISessionToken } from '../interfaces/session-token.interface';
+import { SessionRepository } from '../repositories/session.repository';
 
 /**
  * Claims of a session token; a token signed by us but of another shape is rejected too
@@ -21,16 +22,19 @@ const TOKEN_CLAIMS = z.object({
 });
 
 /**
- * Sessions: issues signed tokens and turns a token back into the auth context of a request
+ * Sessions: issues signed tokens and turns a token back into the auth context of a request. A token is stateless, so
+ * a valid signature alone would outlive its account: every verification also checks that the account still exists
  */
 @Injectable()
 export class SessionService {
   /**
    * @param {JwtService} jwtService
+   * @param {SessionRepository} sessionRepository
    * @param {ConfigService<EnvType, true>} configService
    */
   constructor(
     private readonly jwtService: JwtService,
+    private readonly sessionRepository: SessionRepository,
     private readonly configService: ConfigService<EnvType, true>
   ) {}
 
@@ -53,11 +57,11 @@ export class SessionService {
   }
 
   /**
-   * Verifies a token: signature, expiry and claims
+   * Verifies a token: signature, expiry, claims, and that its user still owns its workspace
    *
    * @param {string | undefined} token
    *
-   * @throws {UnauthorizedException} If the token is missing, forged, expired or of an unknown shape
+   * @throws {UnauthorizedException} If the token is missing, forged, expired, of an unknown shape, or its account is gone
    *
    * @returns {Promise<IAuthContext>}
    */
@@ -72,7 +76,7 @@ export class SessionService {
 
     const parsed = TOKEN_CLAIMS.safeParse(claims);
 
-    if (!parsed.success) {
+    if (!parsed.success || !(await this.sessionRepository.isActive(parsed.data.sub, parsed.data.workspace_id))) {
       throw new UnauthorizedException({
         statusCode: HttpStatus.UNAUTHORIZED,
         code: APIErrorCodeEnum.INVALID_SESSION,
