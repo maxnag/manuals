@@ -152,12 +152,15 @@ vite.config.ts.timestamp-*
 # Test coverage reports (pnpm test:coverage)
 /coverage/
 # User-uploaded manuals (private, never committed)
-storage/
+/storage/
 # Local eval runs
 eval/results/
 # IDE
 .idea/
-# Eval set over private manuals
+# Eval set over private manuals and the manuals themselves
 eval/private.json
+eval/private/
 # Next.js generated types reference
 next-env.d.ts
+# Generated dependency diagrams (pnpm diagram)
+/docs/architecture/

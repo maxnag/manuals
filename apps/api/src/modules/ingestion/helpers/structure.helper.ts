@@ -296,6 +296,16 @@ const outlineIndexOf = (outline: readonly IOutlineEntry[]): Map<string, number> 
 };
 
 /**
+ * Top-level numbers the outline already has a heading for: "3. PRODUCT DESCRIPTION" → "3"
+ *
+ * @param {IOutlineEntry[]} outline
+ *
+ * @returns {Set<string>}
+ */
+const outlineTopNumbersOf = (outline: readonly IOutlineEntry[]): Set<string> =>
+  new Set(outline.flatMap(entry => headingNumbering(entry.title) ?? []).filter(numbering => !numbering.includes('.')));
+
+/**
  * A line without its trailing page reference (dot leaders and a page number); null when it has none
  *
  * @param {string} line
@@ -369,7 +379,8 @@ const outlineHeadingAt = (lines: readonly string[], start: number, outlineIndex:
  * with an error code ("E-3 …") become one table block, with wrapped cell lines glued to their row.
  * Headings come from the PDF outline when it has one: only a line (or a few wrapped lines) equal to a bookmark is a
  * heading, and table-of-contents lines are dropped; a section missing from the outline is still recognised when its
- * heading carries the next top-level number ("11." after "10."). Without an outline, short capitalised lines without
+ * heading carries the next top-level number ("11." after "10.") and the outline has no heading with that number —
+ * otherwise a numbered picture legend ("4 Heating element" under "3. PRODUCT DESCRIPTION") would open sections. Without an outline, short capitalised lines without
  * closing punctuation that start a new paragraph become headings
  *
  * @param {IParsedPage[]} pages
@@ -382,6 +393,7 @@ export const plainTextToBlocks = (pages: readonly IParsedPage[], outline: readon
   const sections = new SectionTracker();
   const outlineIndex = outlineIndexOf(outline);
   const useOutline = outlineIndex.size > 0;
+  const outlineTopNumbers = outlineTopNumbersOf(outline);
   let lastTopNumber = 0;
 
   for (const { page, text } of pages) {
@@ -433,7 +445,12 @@ export const plainTextToBlocks = (pages: readonly IParsedPage[], outline: readon
         index += outlineHeading.lineCount - 1;
       } else if (useOutline && isContentsEntry(line, outlineIndex)) {
         flushParagraph();
-      } else if (useOutline && headingNumbering(line) === `${lastTopNumber + 1}` && looksLikeHeading(line, lines[index + 1] ?? '')) {
+      } else if (
+        useOutline &&
+        headingNumbering(line) === `${lastTopNumber + 1}` &&
+        !outlineTopNumbers.has(`${lastTopNumber + 1}`) &&
+        looksLikeHeading(line, lines[index + 1] ?? '')
+      ) {
         openHeading(headingLevel(line), line);
       } else if (leadingErrorCode(line) !== null) {
         flushParagraph();

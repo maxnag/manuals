@@ -2,11 +2,11 @@ import { ConflictException, HttpException, HttpStatus, Injectable, Logger, Unaut
 
 import { APIErrorCodeEnum, IAuthResponse, ILoginRequest, IRegisterRequest, IUser } from '@manuals/shared';
 
+import { SessionService } from '../../session/services/session.service';
 import { IUserRecord } from '../interfaces/user.interface';
 import { UserRepository } from '../repositories/user.repository';
 import { LoginThrottleService } from './login-throttle.service';
 import { PasswordService } from './password.service';
-import { SessionService } from './session.service';
 
 /**
  * Lower-cased, trimmed email: the sign-in name, so that "Jane@Example.com " is the same account as "jane@example.com"

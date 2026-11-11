@@ -1,8 +1,8 @@
 import { Module } from '@nestjs/common';
 
-import { AuthModule } from '../auth/auth.module';
 import { LanguageModule } from '../language/language.module';
 import { ProvidersModule } from '../providers/providers.module';
+import { SessionModule } from '../session/session.module';
 import { CategoriesController } from './controllers/categories.controller';
 import { SearchRepository } from './repositories/search.repository';
 import { QueryAnalyzerService } from './services/query-analyzer.service';
@@ -16,7 +16,7 @@ import { TranslationCacheService } from './services/translation-cache.service';
  * that decide whether they can
  */
 @Module({
-  imports: [AuthModule, ProvidersModule, LanguageModule],
+  imports: [SessionModule, ProvidersModule, LanguageModule],
   controllers: [CategoriesController],
   providers: [SearchService, SearchRepository, QueryAnalyzerService, QueryTranslatorService, TranslationCacheService, RetrievalService],
   exports: [SearchService, RetrievalService]

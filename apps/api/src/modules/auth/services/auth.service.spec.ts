@@ -4,12 +4,12 @@ import { Test, TestingModule } from '@nestjs/testing';
 
 import { APIErrorCodeEnum, IRegisterRequest } from '@manuals/shared';
 
+import { SessionService } from '../../session/services/session.service';
 import { IUserRecord } from '../interfaces/user.interface';
 import { UserRepository } from '../repositories/user.repository';
 import { AuthService } from './auth.service';
 import { LoginThrottleService } from './login-throttle.service';
 import { PasswordService } from './password.service';
-import { SessionService } from './session.service';
 
 const USER: IUserRecord = {
   id: 'user-1',

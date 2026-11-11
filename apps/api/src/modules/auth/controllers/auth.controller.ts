@@ -13,9 +13,9 @@ import {
 
 import { IAuthResponse, IUser } from '@manuals/shared';
 
+import { UserId } from '../../session/decorators/user-id.decorator';
+import { WorkspaceGuard } from '../../session/guards/workspace.guard';
 import { LoginDTO, RegisterDTO } from '../DTOs/auth.d-t-o';
-import { UserId } from '../decorators/user-id.decorator';
-import { WorkspaceGuard } from '../guards/workspace.guard';
 import { AuthService } from '../services/auth.service';
 
 /**

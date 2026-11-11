@@ -11,8 +11,8 @@ import {
 
 import { IChatResponse } from '@manuals/shared';
 
-import { WorkspaceId } from '../../auth/decorators/workspace-id.decorator';
-import { WorkspaceGuard } from '../../auth/guards/workspace.guard';
+import { WorkspaceId } from '../../session/decorators/workspace-id.decorator';
+import { WorkspaceGuard } from '../../session/guards/workspace.guard';
 import { ChatRequestDTO } from '../DTOs/chat.d-t-o';
 import { ChatService } from '../services/chat.service';
 

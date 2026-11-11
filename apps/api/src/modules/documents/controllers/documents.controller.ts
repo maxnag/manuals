@@ -31,8 +31,8 @@ import {
 
 import { DOCUMENT_UPLOAD_MAX_BYTES, IDocument } from '@manuals/shared';
 
-import { WorkspaceId } from '../../auth/decorators/workspace-id.decorator';
-import { WorkspaceGuard } from '../../auth/guards/workspace.guard';
+import { WorkspaceId } from '../../session/decorators/workspace-id.decorator';
+import { WorkspaceGuard } from '../../session/guards/workspace.guard';
 import { DocumentUploadDTO } from '../DTOs/document.d-t-o';
 import { DocumentsService } from '../services/documents.service';
 

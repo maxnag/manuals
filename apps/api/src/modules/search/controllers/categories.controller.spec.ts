@@ -1,7 +1,7 @@
 import { createMock } from '@golevelup/ts-jest';
 import { Test, TestingModule } from '@nestjs/testing';
 
-import { WorkspaceGuard } from '../../auth/guards/workspace.guard';
+import { WorkspaceGuard } from '../../session/guards/workspace.guard';
 import { SearchService } from '../services/search.service';
 import { CategoriesController } from './categories.controller';
 

@@ -10,13 +10,13 @@ import { App } from 'supertest/types';
 import { IAuthResponse } from '@manuals/shared';
 
 import { AuthController } from '../src/modules/auth/controllers/auth.controller';
-import { WorkspaceGuard } from '../src/modules/auth/guards/workspace.guard';
 import { UserRepository } from '../src/modules/auth/repositories/user.repository';
 import { AuthService } from '../src/modules/auth/services/auth.service';
 import { LoginThrottleService } from '../src/modules/auth/services/login-throttle.service';
 import { PasswordService } from '../src/modules/auth/services/password.service';
-import { SessionService } from '../src/modules/auth/services/session.service';
 import { DatabaseService } from '../src/modules/database/services/database.service';
+import { WorkspaceGuard } from '../src/modules/session/guards/workspace.guard';
+import { SessionService } from '../src/modules/session/services/session.service';
 
 const DATABASE_URL_TEST = process.env.DATABASE_URL_TEST ?? 'postgres://rag:rag@localhost:5432/rag_test';
 const JWT_SECRET = 'an-e2e-secret-of-at-least-thirty-two-characters';

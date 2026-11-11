@@ -13,12 +13,10 @@ import { DocumentStatusEnum, IAuthResponse, IDocument } from '@manuals/shared';
 
 import { EMBEDDING_PROVIDER, FILE_STORAGE, INGESTION_QUEUE } from '../src/constants';
 import { AuthController } from '../src/modules/auth/controllers/auth.controller';
-import { WorkspaceGuard } from '../src/modules/auth/guards/workspace.guard';
 import { UserRepository } from '../src/modules/auth/repositories/user.repository';
 import { AuthService } from '../src/modules/auth/services/auth.service';
 import { LoginThrottleService } from '../src/modules/auth/services/login-throttle.service';
 import { PasswordService } from '../src/modules/auth/services/password.service';
-import { SessionService } from '../src/modules/auth/services/session.service';
 import { DatabaseService } from '../src/modules/database/services/database.service';
 import { DocumentsController } from '../src/modules/documents/controllers/documents.controller';
 import { DocumentsService } from '../src/modules/documents/services/documents.service';
@@ -27,6 +25,8 @@ import { IEmbeddingProvider } from '../src/modules/providers/interfaces/embeddin
 import { CategoriesController } from '../src/modules/search/controllers/categories.controller';
 import { SearchRepository } from '../src/modules/search/repositories/search.repository';
 import { SearchService } from '../src/modules/search/services/search.service';
+import { WorkspaceGuard } from '../src/modules/session/guards/workspace.guard';
+import { SessionService } from '../src/modules/session/services/session.service';
 import { IFileStorage } from '../src/modules/storage/interfaces/file-storage.interface';
 
 const DATABASE_URL_TEST = process.env.DATABASE_URL_TEST ?? 'postgres://rag:rag@localhost:5432/rag_test';

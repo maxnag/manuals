@@ -4,7 +4,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 
 import { IAuthResponse } from '@manuals/shared';
 
-import { WorkspaceGuard } from '../guards/workspace.guard';
+import { WorkspaceGuard } from '../../session/guards/workspace.guard';
 import { AuthService } from '../services/auth.service';
 import { AuthController } from './auth.controller';
 

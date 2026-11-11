@@ -1,34 +1,19 @@
 import { Module } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { JwtModule } from '@nestjs/jwt';
 
-import { EnvType } from '../config/helpers/env.helper';
+import { SessionModule } from '../session/session.module';
 import { AuthController } from './controllers/auth.controller';
-import { WorkspaceGuard } from './guards/workspace.guard';
 import { UserRepository } from './repositories/user.repository';
 import { AuthService } from './services/auth.service';
 import { LoginThrottleService } from './services/login-throttle.service';
 import { PasswordService } from './services/password.service';
-import { SessionService } from './services/session.service';
 
 /**
- * Auth module: accounts, session tokens and the guard that scopes a request to its workspace. Import it in every
- * module whose controllers use WorkspaceGuard. The algorithm is pinned on both sides, so a token cannot choose how
- * it is verified
+ * Auth module: accounts — registration, sign-in with password hashing and the per-email sign-in lockout (Redis).
+ * Session tokens and the workspace guard live in SessionModule; other modules import that one, not this
  */
 @Module({
-  imports: [
-    JwtModule.registerAsync({
-      inject: [ConfigService],
-      useFactory: (configService: ConfigService<EnvType, true>) => ({
-        secret: configService.get('AUTH_JWT_SECRET', { infer: true }),
-        signOptions: { algorithm: 'HS256' },
-        verifyOptions: { algorithms: ['HS256'] }
-      })
-    })
-  ],
+  imports: [SessionModule],
   controllers: [AuthController],
-  providers: [AuthService, SessionService, PasswordService, LoginThrottleService, UserRepository, WorkspaceGuard],
-  exports: [SessionService, WorkspaceGuard]
+  providers: [AuthService, PasswordService, LoginThrottleService, UserRepository]
 })
 export class AuthModule {}

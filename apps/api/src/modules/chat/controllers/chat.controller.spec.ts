@@ -4,7 +4,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 
 import { IChatResponse } from '@manuals/shared';
 
-import { WorkspaceGuard } from '../../auth/guards/workspace.guard';
+import { WorkspaceGuard } from '../../session/guards/workspace.guard';
 import { ChatService } from '../services/chat.service';
 import { ChatController } from './chat.controller';
 

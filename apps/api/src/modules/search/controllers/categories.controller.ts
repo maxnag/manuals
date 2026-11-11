@@ -3,8 +3,8 @@ import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags, ApiUnauthorizedRes
 
 import { ICategory } from '@manuals/shared';
 
-import { WorkspaceId } from '../../auth/decorators/workspace-id.decorator';
-import { WorkspaceGuard } from '../../auth/guards/workspace.guard';
+import { WorkspaceId } from '../../session/decorators/workspace-id.decorator';
+import { WorkspaceGuard } from '../../session/guards/workspace.guard';
 import { SearchService } from '../services/search.service';
 
 /**

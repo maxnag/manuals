@@ -146,4 +146,59 @@ describe('structure helper (unit)', () => {
       expect(headings.map(block => block.section)).toContain('11. ENVIRONMENTAL CONCERNS');
     });
   });
+
+  describe('plainTextToBlocks() with a PDF outline and a numbered picture legend', () => {
+    const outline = [
+      { title: '3. PRODUCT DESCRIPTION', level: 2 },
+      { title: '3.1 General overview', level: 3 },
+      { title: '3.2 Accessories', level: 3 },
+      { title: '4. CONTROL PANEL', level: 2 }
+    ];
+    const legend = [
+      '1 Control panel',
+      '2 Display',
+      '3 Food sensor socket',
+      '4 Heating element',
+      '5 Lamp',
+      '6 Fan',
+      '7 Shelf support, removable',
+      '8 Shelf positions'
+    ];
+    const text = [
+      '3. PRODUCT DESCRIPTION',
+      '3.1 General overview',
+      ...legend,
+      '3.2 Accessories',
+      'Wire shelf for cake tins.',
+      '4. CONTROL PANEL',
+      'Touch the symbol to switch the oven on.',
+      '5. BEFORE FIRST USE',
+      'Clean the oven before the first use.'
+    ].join('\n');
+    const blocks = plainTextToBlocks([{ page: 32, text }], outline);
+    const headings = blocks.filter(block => block.type === TextBlockTypeEnum.HEADING);
+
+    it('keeps the legend lines numbered like the next chapters as text of their subsection', () => {
+      const legendBlocks = blocks.filter(block => legend.some(line => block.text.includes(line)));
+
+      expect(legendBlocks.length).toBeGreaterThan(0);
+      expect(legendBlocks.every(block => block.type === TextBlockTypeEnum.PARAGRAPH)).toBe(true);
+      expect(legendBlocks.every(block => block.section === '3. PRODUCT DESCRIPTION › 3.1 General overview')).toBe(true);
+      expect(legend.every(line => legendBlocks.some(block => block.text.includes(line)))).toBe(true);
+    });
+
+    it('nests the next subsection under its own chapter, not under the last legend line', () => {
+      expect(headings.find(block => block.text === '3.2 Accessories')?.section).toBe('3. PRODUCT DESCRIPTION › 3.2 Accessories');
+    });
+
+    it('still recognises a chapter missing from the outline when its number is not in the outline', () => {
+      expect(headings.map(block => block.section)).toEqual([
+        '3. PRODUCT DESCRIPTION',
+        '3. PRODUCT DESCRIPTION › 3.1 General overview',
+        '3. PRODUCT DESCRIPTION › 3.2 Accessories',
+        '4. CONTROL PANEL',
+        '5. BEFORE FIRST USE'
+      ]);
+    });
+  });
 });
