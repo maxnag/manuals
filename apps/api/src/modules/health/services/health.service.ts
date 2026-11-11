@@ -25,6 +25,11 @@ type CheckOutcomeType = Omit<IHealthCheckResult, 'latency_ms'>;
  * Wire shape of GET {OLLAMA_BASE_URL}/models (OpenAI-compatible model list)
  */
 interface IOllamaModelsResponse {
+  /**
+   * Models the server has pulled
+   *
+   * @var {readonly { readonly id: string }[]}
+   */
   readonly data?: readonly { readonly id: string }[];
 }
 

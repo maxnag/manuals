@@ -20,10 +20,39 @@ type SeparatorType = '\n\n' | '\n' | ' ';
  * Smallest piece the chunker moves around: a heading, a sentence, or a whole table (part)
  */
 interface IUnit {
+  /**
+   * Text of the unit
+   *
+   * @var {string}
+   */
   readonly text: string;
+
+  /**
+   * What separates it from the previous unit when they are joined
+   *
+   * @var {SeparatorType}
+   */
   readonly separator: SeparatorType;
+
+  /**
+   * Kind of the block the unit comes from
+   *
+   * @var {TextBlockTypeEnum}
+   */
   readonly kind: TextBlockTypeEnum;
+
+  /**
+   * Page of the unit; null for formats without pages
+   *
+   * @var {number | null}
+   */
   readonly page: number | null;
+
+  /**
+   * Nearest heading above the unit
+   *
+   * @var {string | null}
+   */
   readonly section: string | null;
 }
 

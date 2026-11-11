@@ -10,7 +10,18 @@ import { IOutlineEntry, IParsedDocument } from '../interfaces/parsed-document.in
  * The part of a pdf.js outline node this service reads
  */
 interface IOutlineNode {
+  /**
+   * Title of the outline entry
+   *
+   * @var {string}
+   */
   readonly title?: string;
+
+  /**
+   * Nested entries
+   *
+   * @var {readonly IOutlineNode[]}
+   */
   readonly items?: readonly IOutlineNode[];
 }
 

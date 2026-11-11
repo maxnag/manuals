@@ -31,7 +31,18 @@ interface IDocumentListProps {
  * Props of one row
  */
 interface IDocumentRowProps {
+  /**
+   * Document of the row
+   *
+   * @var {IDocument}
+   */
   readonly document: IDocument;
+
+  /**
+   * Deletes a document by id
+   *
+   * @var {(id: string) => Promise<void>}
+   */
   readonly onDelete: (id: string) => Promise<void>;
 }
 

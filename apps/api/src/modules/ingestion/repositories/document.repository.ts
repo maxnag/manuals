@@ -23,7 +23,18 @@ const DOCUMENT_COLUMNS = `id, source_file, title, category, languages, status, e
  * A documents row with the timestamps pg returns as dates
  */
 interface IDocumentRow extends Omit<IDocument, 'created_at' | 'updated_at'> {
+  /**
+   * When the document was uploaded or first ingested
+   *
+   * @var {Date}
+   */
   readonly created_at: Date;
+
+  /**
+   * Last change of the document or its status
+   *
+   * @var {Date}
+   */
   readonly updated_at: Date;
 }
 

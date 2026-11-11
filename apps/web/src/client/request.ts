@@ -4,6 +4,11 @@ import { RequestError } from './request-error';
  * Error body of the API (NestJS) and of the BFF; validation errors carry a list of messages
  */
 interface IErrorBody {
+  /**
+   * Error message; a list for validation errors
+   *
+   * @var {string | readonly string[]}
+   */
   readonly message?: string | readonly string[];
 }
 

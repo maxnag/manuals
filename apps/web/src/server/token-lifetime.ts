@@ -6,7 +6,18 @@ import { AUTH_REFRESH_AFTER_SHARE } from '../constants';
  * Issue and expiry claims of a session token, in seconds since the epoch
  */
 interface ITokenLifetime {
+  /**
+   * Issued at, seconds since the epoch
+   *
+   * @var {number}
+   */
   readonly iat: number;
+
+  /**
+   * Expires at, seconds since the epoch
+   *
+   * @var {number}
+   */
   readonly exp: number;
 }
 

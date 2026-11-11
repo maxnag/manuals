@@ -260,8 +260,25 @@ const LEADER_CHARACTERS = new Set([' ', '.', '·', '…']);
  * A wrapped heading found in the outline: its full text, level and how many lines it spans
  */
 interface IOutlineHeading {
+  /**
+   * Full heading text, its lines joined
+   *
+   * @var {string}
+   */
   readonly text: string;
+
+  /**
+   * Heading level, 1 at the top
+   *
+   * @var {number}
+   */
   readonly level: number;
+
+  /**
+   * Lines the heading spans in the text
+   *
+   * @var {number}
+   */
   readonly lineCount: number;
 }
 

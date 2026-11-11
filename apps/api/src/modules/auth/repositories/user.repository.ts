@@ -7,11 +7,46 @@ import { IUserRecord, NewUserType } from '../interfaces/user.interface';
  * Row of a user joined with the workspace it owns
  */
 interface IUserRow {
+  /**
+   * User id
+   *
+   * @var {string}
+   */
   readonly id: string;
+
+  /**
+   * Sign-in email, lower-cased
+   *
+   * @var {string}
+   */
   readonly email: string;
+
+  /**
+   * First name as entered
+   *
+   * @var {string}
+   */
   readonly first_name: string;
+
+  /**
+   * Last name as entered
+   *
+   * @var {string}
+   */
   readonly last_name: string;
+
+  /**
+   * PHC string of argon2id
+   *
+   * @var {string}
+   */
   readonly password_hash: string;
+
+  /**
+   * Workspace the user owns
+   *
+   * @var {string}
+   */
   readonly workspace_id: string;
 }
 

@@ -21,9 +21,32 @@ const PATH_SEGMENT = /^[\w-]+$/;
  * A request as the BFF forwards it
  */
 interface IForwardedRequest {
+  /**
+   * URL of the request to the BFF
+   *
+   * @var {string}
+   */
   readonly url: string;
+
+  /**
+   * HTTP method
+   *
+   * @var {string}
+   */
   readonly method: string;
+
+  /**
+   * Headers of the incoming request
+   *
+   * @var {Headers}
+   */
   readonly headers: Headers;
+
+  /**
+   * Raw body; undefined for methods without one
+   *
+   * @var {ArrayBuffer | undefined}
+   */
   readonly body: ArrayBuffer | undefined;
 }
 
