@@ -41,7 +41,13 @@ export type ChatEnvType = Pick<
  * @returns {IChatEndpoint}
  */
 export const resolveChatEndpoint = (provider: ChatProviderEnum, env: ChatEnvType): IChatEndpoint => {
-  const openAICompatible = { provider, adapter: ChatAdapterEnum.OPENAI_COMPATIBLE, maxTokensParameter: MaxTokensParameterEnum.MAX_TOKENS };
+  const openAICompatible = {
+    provider,
+    adapter: ChatAdapterEnum.OPENAI_COMPATIBLE,
+    maxTokensParameter: MaxTokensParameterEnum.MAX_TOKENS,
+    supportsReasoningEffort: true,
+    supportsTemperature: true
+  };
 
   switch (provider) {
     case ChatProviderEnum.OLLAMA:
@@ -86,7 +92,9 @@ export const resolveChatEndpoint = (provider: ChatProviderEnum, env: ChatEnvType
         adapter: ChatAdapterEnum.ANTHROPIC,
         apiKey: env.ANTHROPIC_API_KEY ?? '',
         model: env.ANTHROPIC_CHAT_MODEL ?? '',
-        maxTokensParameter: MaxTokensParameterEnum.MAX_TOKENS
+        maxTokensParameter: MaxTokensParameterEnum.MAX_TOKENS,
+        supportsReasoningEffort: true,
+        supportsTemperature: true
       };
   }
 };

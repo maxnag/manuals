@@ -7,6 +7,7 @@ import { CHAT_CATEGORY_MAX_LENGTH, CHAT_QUESTION_MAX_LENGTH, GuardrailCodeEnum }
 
 import { MCP_SERVER_NAME, MCP_SERVER_VERSION, MCP_TOOL_CATEGORIES, MCP_TOOL_SEARCH } from '../../../constants';
 import { EnvType } from '../../config/helpers/env.helper';
+import { WorkspaceProvidersService } from '../../providers/services/workspace-providers.service';
 import { IRankedChunk } from '../../search/interfaces/search.interface';
 import { RetrievalService } from '../../search/services/retrieval.service';
 import { SearchService } from '../../search/services/search.service';
@@ -165,11 +166,13 @@ export class McpService {
   /**
    * @param {RetrievalService} retrievalService
    * @param {SearchService} searchService
+   * @param {WorkspaceProvidersService} workspaceProvidersService
    * @param {ConfigService<EnvType, true>} configService
    */
   constructor(
     private readonly retrievalService: RetrievalService,
     private readonly searchService: SearchService,
+    private readonly workspaceProvidersService: WorkspaceProvidersService,
     private readonly configService: ConfigService<EnvType, true>
   ) {}
 
@@ -203,10 +206,12 @@ export class McpService {
    */
   private async searchDocs(query: string, category?: string): Promise<IMcpSearchResult> {
     const startedAt = performance.now();
+    const providers = await this.workspaceProvidersService.forWorkspace(this.workspaceId);
     const { analyzed, chunks, maxScore, guardrail } = await this.retrievalService.retrieve({
       workspaceId: this.workspaceId,
       question: query,
-      category
+      category,
+      providers
     });
     const results = guardrail === undefined ? chunks.map(chunk => this.toPassage(chunk)) : [];
 

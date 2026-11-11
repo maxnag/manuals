@@ -1,6 +1,8 @@
-import OpenAI from 'openai';
+import OpenAI, { APIError } from 'openai';
+import { CreateEmbeddingResponse } from 'openai/resources/embeddings';
 
 import { EMBEDDING_MAX_RETRIES, EMBEDDING_REQUEST_TIMEOUT_MS } from '../../../constants';
+import { toKeyRejection } from '../helpers/provider-error.helper';
 import { IEmbeddingEndpoint } from '../interfaces/embedding-endpoint.interface';
 import { IEmbeddingProvider } from '../interfaces/embedding-provider.interface';
 
@@ -95,17 +97,25 @@ export class OpenAICompatibleEmbeddingProvider implements IEmbeddingProvider {
    *
    * @param {string[]} input
    *
-   * @throws {Error} If the response does not match the request
+   * @throws {ProviderKeyRejectedError} If the provider refuses the API key or its account has no money left
+   * @throws {Error} If the request fails or the response does not match the request
    *
    * @returns {Promise<number[][]>}
    */
   private async embed(input: readonly string[]): Promise<number[][]> {
-    const response = await this.client.embeddings.create({
-      model: this.model,
-      input: [...input],
-      dimensions: this.dims,
-      encoding_format: 'float'
-    });
+    let response: CreateEmbeddingResponse;
+
+    try {
+      response = await this.client.embeddings.create({
+        model: this.model,
+        input: [...input],
+        dimensions: this.dims,
+        encoding_format: 'float'
+      });
+    } catch (error) {
+      throw (error instanceof APIError ? toKeyRejection(this.provider, this.model, error.status, error.code) : null) ?? error;
+    }
+
     const vectors = [...response.data].sort((a, b) => a.index - b.index).map(item => item.embedding);
 
     if (vectors.length !== input.length) {

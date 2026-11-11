@@ -1,16 +1,19 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { ChunkTypeEnum, DocumentFormatEnum, IngestOutcomeEnum } from '@manuals/shared';
 
-import { EMBEDDING_PROVIDER, INGEST_DOCUMENT_LANGUAGE_MIN_LETTERS, INGEST_FORMAT_BY_EXTENSION } from '../../../constants';
+import { INGEST_DOCUMENT_LANGUAGE_MIN_LETTERS, INGEST_FORMAT_BY_EXTENSION } from '../../../constants';
 import { sha256 } from '../../../helpers/hash.helper';
 import { countTokens } from '../../../helpers/token.helper';
 import { EnvType } from '../../config/helpers/env.helper';
 import { LanguageDetectorService } from '../../language/services/language-detector.service';
+import { ProviderKeyRejectedError } from '../../providers/errors/provider-key-rejected.error';
 import type { IEmbeddingProvider } from '../../providers/interfaces/embedding-provider.interface';
+import { ModelRepository } from '../../providers/repositories/model.repository';
+import { WorkspaceProvidersService } from '../../providers/services/workspace-providers.service';
 import { chunkBlocks } from '../helpers/chunker.helper';
 import { markdownToBlocks, plainTextToBlocks } from '../helpers/structure.helper';
 import { cleanPages } from '../helpers/text-cleaner.helper';
@@ -20,7 +23,6 @@ import { IIngestReport, IIngestRequest } from '../interfaces/ingest.interface';
 import { IParsedDocument } from '../interfaces/parsed-document.interface';
 import { ITextBlock } from '../interfaces/text-block.interface';
 import { DocumentRepository } from '../repositories/document.repository';
-import { EmbeddingModelRepository } from '../repositories/embedding-model.repository';
 import { MarkdownParserService } from './markdown-parser.service';
 import { PDFParserService } from './p-d-f-parser.service';
 
@@ -28,10 +30,52 @@ import { PDFParserService } from './p-d-f-parser.service';
  * Optional fields of a report
  */
 interface IReportExtras {
+  /**
+   * Chunks embedded by the model in this run
+   *
+   * @var {number}
+   */
   readonly embedded?: number;
+
+  /**
+   * Chunks whose stored embeddings were reused
+   *
+   * @var {number}
+   */
   readonly reused?: number;
+
+  /**
+   * Why the file was skipped or failed
+   *
+   * @var {string}
+   */
   readonly note?: string;
+
+  /**
+   * Whether the report carries the chunk drafts (dry run)
+   *
+   * @var {boolean}
+   */
   readonly withDrafts?: boolean;
+}
+
+/**
+ * Embedding model a file is embedded with, and its registered id
+ */
+interface IEmbeddingTarget {
+  /**
+   * Id of the model in the catalog
+   *
+   * @var {number}
+   */
+  readonly modelId: number;
+
+  /**
+   * Embedding provider of the workspace
+   *
+   * @var {IEmbeddingProvider}
+   */
+  readonly provider: IEmbeddingProvider;
 }
 
 /**
@@ -52,8 +96,8 @@ export class IngestionService {
    * @param {MarkdownParserService} markdownParserService
    * @param {LanguageDetectorService} languageDetectorService
    * @param {DocumentRepository} documentRepository
-   * @param {EmbeddingModelRepository} embeddingModelRepository
-   * @param {IEmbeddingProvider} embeddingProvider
+   * @param {ModelRepository} modelRepository
+   * @param {WorkspaceProvidersService} workspaceProvidersService
    * @param {ConfigService<EnvType, true>} configService
    */
   constructor(
@@ -61,8 +105,8 @@ export class IngestionService {
     private readonly markdownParserService: MarkdownParserService,
     private readonly languageDetectorService: LanguageDetectorService,
     private readonly documentRepository: DocumentRepository,
-    private readonly embeddingModelRepository: EmbeddingModelRepository,
-    @Inject(EMBEDDING_PROVIDER) private readonly embeddingProvider: IEmbeddingProvider,
+    private readonly modelRepository: ModelRepository,
+    private readonly workspaceProvidersService: WorkspaceProvidersService,
     private readonly configService: ConfigService<EnvType, true>
   ) {}
 
@@ -80,6 +124,18 @@ export class IngestionService {
     try {
       return await this.ingestFile(request, sourceFile, startedAt);
     } catch (error) {
+      if (error instanceof ProviderKeyRejectedError || error instanceof HttpException) {
+        const note = error instanceof ProviderKeyRejectedError ? error.userMessage : error.message;
+
+        this.logger.log({
+          message: 'File not ingested: the workspace has to fix its API key',
+          source_file: sourceFile,
+          reason: error.message
+        });
+
+        return this.report(sourceFile, IngestOutcomeEnum.FAILED, [], startedAt, { note });
+      }
+
       const message = error instanceof Error ? error.message : String(error);
 
       this.logger.error(`${sourceFile}: ${message}`, error instanceof Error ? error.stack : undefined);
@@ -102,15 +158,8 @@ export class IngestionService {
   private async ingestFile(request: IIngestRequest, sourceFile: string, startedAt: number): Promise<IIngestReport> {
     const content = request.content ?? (await readFile(request.filePath));
     const fileHash = sha256(content);
-    const modelId = request.dryRun
-      ? null
-      : await this.embeddingModelRepository.ensureModel(
-          this.embeddingProvider.provider,
-          this.embeddingProvider.model,
-          this.embeddingProvider.dims
-        );
-
-    const duplicate = modelId === null ? null : await this.documentRepository.findDuplicate(request.workspaceId, fileHash, sourceFile);
+    const target = request.dryRun ? null : await this.embeddingTarget(request.workspaceId);
+    const duplicate = target === null ? null : await this.documentRepository.findDuplicate(request.workspaceId, fileHash, sourceFile);
 
     if (duplicate !== null) {
       return this.report(sourceFile, IngestOutcomeEnum.DUPLICATE, [], startedAt, { note: `same content as ${duplicate.source_file}` });
@@ -130,18 +179,18 @@ export class IngestionService {
       throw new Error('no text to index: a scanned PDF, or the language filter excluded everything');
     }
 
-    if (modelId === null) {
+    if (target === null) {
       return this.report(sourceFile, IngestOutcomeEnum.DRY_RUN, drafts, startedAt, { withDrafts: true });
     }
 
     const inputs = drafts.map(draft => this.embeddingInput(`${title} (${category})`, draft));
     const hashes = inputs.map(input => sha256(input));
 
-    if (!request.force && (await this.isUnchanged(request, sourceFile, fileHash, modelId, hashes))) {
+    if (!request.force && (await this.isUnchanged(request, sourceFile, fileHash, target.modelId, hashes))) {
       return this.report(sourceFile, IngestOutcomeEnum.UNCHANGED, drafts, startedAt, { note: 'same chunks already embedded' });
     }
 
-    const { chunks, embedded, reused } = await this.embed(request, sourceFile, modelId, drafts, inputs);
+    const { chunks, embedded, reused } = await this.embed(request, sourceFile, target, drafts, inputs);
 
     await this.documentRepository.replace({
       workspaceId: request.workspaceId,
@@ -151,7 +200,7 @@ export class IngestionService {
       languages: [...new Set(drafts.flatMap(draft => (draft.language === null ? [] : [draft.language])))],
       fileHash,
       pageCount: parsed.pageCount,
-      modelId,
+      modelId: target.modelId,
       chunks
     });
 
@@ -348,11 +397,27 @@ export class IngestionService {
   }
 
   /**
+   * Embedding model of the workspace, registered in the catalog
+   *
+   * @param {string} workspaceId
+   *
+   * @throws {ConflictException} If the workspace has no API key and may not use the providers of the server
+   *
+   * @returns {Promise<IEmbeddingTarget>}
+   */
+  private async embeddingTarget(workspaceId: string): Promise<IEmbeddingTarget> {
+    const { embedding } = await this.workspaceProvidersService.forWorkspace(workspaceId);
+    const modelId = await this.modelRepository.ensureEmbeddingModel(embedding.provider, embedding.model, embedding.dims);
+
+    return { modelId, provider: embedding };
+  }
+
+  /**
    * Embeds the chunks, reusing the embeddings of unchanged chunks of the stored version
    *
    * @param {IIngestRequest} request
    * @param {string} sourceFile
-   * @param {number} modelId
+   * @param {IEmbeddingTarget} target
    * @param {IChunkDraft[]} drafts
    * @param {string[]} inputs Embedding input of every draft
    *
@@ -361,16 +426,16 @@ export class IngestionService {
   private async embed(
     request: IIngestRequest,
     sourceFile: string,
-    modelId: number,
+    target: IEmbeddingTarget,
     drafts: readonly IChunkDraft[],
     inputs: readonly string[]
   ): Promise<{ chunks: IStoredChunk[]; embedded: number; reused: number }> {
     const hashes = inputs.map(input => sha256(input));
     const cache = request.force
       ? new Map<string, number[]>()
-      : await this.documentRepository.readEmbeddingCache(request.workspaceId, sourceFile, modelId);
+      : await this.documentRepository.readEmbeddingCache(request.workspaceId, sourceFile, target.modelId);
     const missing = hashes.flatMap((hash, index) => (cache.has(hash) ? [] : [index]));
-    const fresh = await this.embeddingProvider.embedDocuments(missing.map(index => inputs[index] as string));
+    const fresh = await target.provider.embedDocuments(missing.map(index => inputs[index] as string));
 
     missing.forEach((draftIndex, position) => cache.set(hashes[draftIndex] as string, fresh[position] as number[]));
 

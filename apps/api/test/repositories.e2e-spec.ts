@@ -8,7 +8,7 @@ import { DEFAULT_WORKSPACE_ID } from '../src/constants';
 import { DatabaseService } from '../src/modules/database/services/database.service';
 import { IDocumentReplacement, IStoredChunk } from '../src/modules/ingestion/interfaces/document-storage.interface';
 import { DocumentRepository } from '../src/modules/ingestion/repositories/document.repository';
-import { EmbeddingModelRepository } from '../src/modules/ingestion/repositories/embedding-model.repository';
+import { ModelRepository } from '../src/modules/providers/repositories/model.repository';
 
 const DATABASE_URL_TEST = process.env.DATABASE_URL_TEST ?? 'postgres://rag:rag@localhost:5432/rag_test';
 const OTHER_WORKSPACE_ID = '00000000-0000-0000-0000-0000000000e2';
@@ -31,7 +31,7 @@ describe('Ingestion repositories (e2e, rag_test)', () => {
   let moduleFixture: TestingModule;
   let databaseService: DatabaseService;
   let documentRepository: DocumentRepository;
-  let embeddingModelRepository: EmbeddingModelRepository;
+  let modelRepository: ModelRepository;
   let modelId: number;
 
   const replacement = (overrides: Partial<IDocumentReplacement> = {}): IDocumentReplacement => ({
@@ -60,12 +60,12 @@ describe('Ingestion repositories (e2e, rag_test)', () => {
     jest.spyOn(configService, 'get').mockImplementation((key: string) => (key === 'DATABASE_URL' ? DATABASE_URL_TEST : undefined));
 
     moduleFixture = await Test.createTestingModule({
-      providers: [DatabaseService, DocumentRepository, EmbeddingModelRepository, { provide: ConfigService, useValue: configService }]
+      providers: [DatabaseService, DocumentRepository, ModelRepository, { provide: ConfigService, useValue: configService }]
     }).compile();
 
     databaseService = moduleFixture.get(DatabaseService);
     documentRepository = moduleFixture.get(DocumentRepository);
-    embeddingModelRepository = moduleFixture.get(EmbeddingModelRepository);
+    modelRepository = moduleFixture.get(ModelRepository);
   });
 
   beforeEach(async () => {
@@ -77,19 +77,20 @@ describe('Ingestion repositories (e2e, rag_test)', () => {
       await databaseService.query(`DROP INDEX ${indexname}`);
     }
 
-    await databaseService.query('TRUNCATE documents, embedding_models RESTART IDENTITY CASCADE');
+    await databaseService.query('TRUNCATE documents RESTART IDENTITY CASCADE');
+    await databaseService.query('DELETE FROM models WHERE NOT (selectable OR is_default)');
     await databaseService.query('INSERT INTO workspaces (id) VALUES ($1) ON CONFLICT (id) DO NOTHING', [OTHER_WORKSPACE_ID]);
-    modelId = await embeddingModelRepository.ensureModel('test', 'tiny', 3);
+    modelId = await modelRepository.ensureEmbeddingModel('ollama', 'tiny', 3);
   });
 
   afterAll(async () => {
     await moduleFixture.close();
   });
 
-  describe('EmbeddingModelRepository', () => {
+  describe('ModelRepository', () => {
     it('registers a model once and returns the same id for the same provider, model and dims', async () => {
-      await expect(embeddingModelRepository.ensureModel('test', 'tiny', 3)).resolves.toBe(modelId);
-      await expect(embeddingModelRepository.ensureModel('test', 'tiny', 4)).resolves.not.toBe(modelId);
+      await expect(modelRepository.ensureEmbeddingModel('ollama', 'tiny', 3)).resolves.toBe(modelId);
+      await expect(modelRepository.ensureEmbeddingModel('ollama', 'tiny', 4)).resolves.not.toBe(modelId);
     });
 
     it('creates a partial expression HNSW index for the model', async () => {
@@ -97,11 +98,11 @@ describe('Ingestion repositories (e2e, rag_test)', () => {
         `chunk_embeddings_model_${modelId}_hnsw_idx`
       ]);
 
-      expect(rows[0]?.indexdef).toMatch(/USING hnsw \(\(\(embedding\)::vector\(3\)\) vector_cosine_ops\) WHERE \(model_id = 1\)/);
+      expect(rows[0]?.indexdef).toContain(`USING hnsw (((embedding)::vector(3)) vector_cosine_ops) WHERE (model_id = ${modelId})`);
     });
 
     it('rejects dimensions above the pgvector HNSW limit', async () => {
-      await expect(embeddingModelRepository.ensureModel('test', 'huge', 4096)).rejects.toThrow(/embedding_models_dims_check/);
+      await expect(modelRepository.ensureEmbeddingModel('ollama', 'huge', 4096)).rejects.toThrow(/models_dims_check/);
     });
   });
 
@@ -135,7 +136,7 @@ describe('Ingestion repositories (e2e, rag_test)', () => {
     });
 
     it('counts only the embeddings of the requested model', async () => {
-      const otherModelId = await embeddingModelRepository.ensureModel('test', 'other', 3);
+      const otherModelId = await modelRepository.ensureEmbeddingModel('ollama', 'other', 3);
 
       await documentRepository.replace(replacement());
 
@@ -146,7 +147,7 @@ describe('Ingestion repositories (e2e, rag_test)', () => {
     });
 
     it('keeps the embeddings of other models for the chunks whose content did not change', async () => {
-      const otherModelId = await embeddingModelRepository.ensureModel('test', 'other', 3);
+      const otherModelId = await modelRepository.ensureEmbeddingModel('ollama', 'other', 3);
 
       await documentRepository.replace(replacement());
       await documentRepository.replace(

@@ -45,7 +45,7 @@ export class QueryAnalyzerService {
     const detected = pickQueryLanguage(this.languageDetectorService.rank(question), documentLanguages, LANGUAGE_QUERY_TIE_MARGIN);
     const targets =
       detected === null || documentLanguages.includes(detected) ? [] : documentLanguages.slice(0, QUERY_TRANSLATION_MAX_LANGUAGES);
-    const { sourceLanguage, translations } = await this.queryTranslatorService.translate(question, targets);
+    const { sourceLanguage, translations } = await this.queryTranslatorService.translate(question, targets, request.providers.chat);
     const short = question.replaceAll(/\P{L}/gu, '').length < LANGUAGE_QUERY_RELIABLE_MIN_LETTERS;
     const language = short ? (sourceLanguage ?? detected) : detected;
 

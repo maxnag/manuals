@@ -1,19 +1,21 @@
 import { createMock } from '@golevelup/ts-jest';
-import { Logger } from '@nestjs/common';
+import { ConflictException, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { ChunkTypeEnum, IngestOutcomeEnum } from '@manuals/shared';
+import { APIErrorCodeEnum, ChunkTypeEnum, IngestOutcomeEnum } from '@manuals/shared';
 
-import { EMBEDDING_PROVIDER } from '../../../constants';
 import { sha256 } from '../../../helpers/hash.helper';
 import { LanguageDetectorService } from '../../language/services/language-detector.service';
+import { ProviderKeyRejectedError } from '../../providers/errors/provider-key-rejected.error';
 import { IEmbeddingProvider } from '../../providers/interfaces/embedding-provider.interface';
+import { IWorkspaceProviders } from '../../providers/interfaces/workspace-providers.interface';
+import { ModelRepository } from '../../providers/repositories/model.repository';
+import { WorkspaceProvidersService } from '../../providers/services/workspace-providers.service';
 import { IDocumentReplacement, IDocumentState } from '../interfaces/document-storage.interface';
 import { DocumentRepository } from '../repositories/document.repository';
-import { EmbeddingModelRepository } from '../repositories/embedding-model.repository';
 import { IngestionService } from './ingestion.service';
 import { MarkdownParserService } from './markdown-parser.service';
 import { PDFParserService } from './p-d-f-parser.service';
@@ -36,7 +38,7 @@ describe('IngestionService (unit)', () => {
   let ingestionService: IngestionService;
   let markdownParserService: MarkdownParserService;
   let documentRepository: DocumentRepository;
-  let embeddingModelRepository: EmbeddingModelRepository;
+  let modelRepository: ModelRepository;
   let embeddingProvider: IEmbeddingProvider;
   let embedSpy: jest.SpiedFunction<IEmbeddingProvider['embedDocuments']>;
   let replaceSpy: jest.SpiedFunction<DocumentRepository['replace']>;
@@ -69,12 +71,12 @@ describe('IngestionService (unit)', () => {
     const languageDetectorService = createMock<LanguageDetectorService>();
 
     documentRepository = createMock<DocumentRepository>();
-    embeddingModelRepository = createMock<EmbeddingModelRepository>();
+    modelRepository = createMock<ModelRepository>();
     embeddingProvider = createMock<IEmbeddingProvider>({ provider: 'ollama', model: 'qwen3-embedding:8b', dims: 3 });
 
     jest.spyOn(configService, 'get').mockImplementation((key: string) => config[key]);
     jest.spyOn(languageDetectorService, 'detect').mockReturnValue('ru');
-    jest.spyOn(embeddingModelRepository, 'ensureModel').mockResolvedValue(MODEL_ID);
+    jest.spyOn(modelRepository, 'ensureEmbeddingModel').mockResolvedValue(MODEL_ID);
     jest.spyOn(documentRepository, 'findDuplicate').mockResolvedValue(null);
     jest.spyOn(documentRepository, 'findState').mockResolvedValue(null);
     jest.spyOn(documentRepository, 'readEmbeddingCache').mockResolvedValue(new Map());
@@ -92,8 +94,13 @@ describe('IngestionService (unit)', () => {
         { provide: PDFParserService, useValue: createMock<PDFParserService>() },
         { provide: LanguageDetectorService, useValue: languageDetectorService },
         { provide: DocumentRepository, useValue: documentRepository },
-        { provide: EmbeddingModelRepository, useValue: embeddingModelRepository },
-        { provide: EMBEDDING_PROVIDER, useValue: embeddingProvider },
+        { provide: ModelRepository, useValue: modelRepository },
+        {
+          provide: WorkspaceProvidersService,
+          useValue: createMock<WorkspaceProvidersService>({
+            forWorkspace: () => Promise.resolve(createMock<IWorkspaceProviders>({ embedding: embeddingProvider }))
+          })
+        },
         { provide: ConfigService, useValue: configService }
       ]
     }).compile();
@@ -123,7 +130,7 @@ describe('IngestionService (unit)', () => {
         languages: ['ru']
       });
       expect(report.drafts).toHaveLength(OVEN_CHUNKS);
-      expect(embeddingModelRepository.ensureModel).not.toHaveBeenCalled();
+      expect(modelRepository.ensureEmbeddingModel).not.toHaveBeenCalled();
       expect(embedSpy).not.toHaveBeenCalled();
       expect(replaceSpy).not.toHaveBeenCalled();
     });
@@ -258,6 +265,30 @@ describe('IngestionService (unit)', () => {
 
       expect(report.outcome).toBe(IngestOutcomeEnum.FAILED);
       expect(report.note).toMatch(/ECONNREFUSED/);
+      expect(replaceSpy).not.toHaveBeenCalled();
+    });
+
+    it('fails with what the user should do, logged as a refusal and not as an error, when the provider refuses the key', async () => {
+      const rejection = new ProviderKeyRejectedError(APIErrorCodeEnum.PROVIDER_QUOTA_EXCEEDED, 'openai', 'text-embedding-3-small', 429);
+      const errorSpy = jest.spyOn(Logger.prototype, 'error');
+
+      embedSpy.mockRejectedValue(rejection);
+
+      const report = await ingest();
+
+      expect(report).toMatchObject({ outcome: IngestOutcomeEnum.FAILED, note: rejection.userMessage });
+      expect(errorSpy).not.toHaveBeenCalled();
+      expect(replaceSpy).not.toHaveBeenCalled();
+    });
+
+    it('fails with the reason when the workspace has no key and may not use the server', async () => {
+      jest
+        .spyOn(moduleFixture.get(WorkspaceProvidersService), 'forWorkspace')
+        .mockRejectedValue(new ConflictException('Add your API key in the settings to upload manuals and ask questions'));
+
+      const report = await ingest();
+
+      expect(report).toMatchObject({ outcome: IngestOutcomeEnum.FAILED, note: expect.stringContaining('Add your API key') as unknown });
       expect(replaceSpy).not.toHaveBeenCalled();
     });
   });

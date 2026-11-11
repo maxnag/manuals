@@ -45,4 +45,18 @@ export interface IChatEndpoint {
    * @var {MaxTokensParameterEnum}
    */
   readonly maxTokensParameter: MaxTokensParameterEnum;
+
+  /**
+   * Whether the model accepts reasoning_effort; ignored by other adapters
+   *
+   * @var {boolean}
+   */
+  readonly supportsReasoningEffort: boolean;
+
+  /**
+   * Whether the model accepts temperature; reasoning models of OpenAI accept only the default and reject 0
+   *
+   * @var {boolean}
+   */
+  readonly supportsTemperature: boolean;
 }

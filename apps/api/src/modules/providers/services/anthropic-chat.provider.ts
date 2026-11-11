@@ -4,7 +4,7 @@ import { Message, MessageCreateParamsNonStreaming } from '@anthropic-ai/sdk/reso
 import { ReasoningEffortEnum } from '@manuals/shared';
 
 import { CHAT_MAX_RETRIES } from '../../../constants';
-import { isTransientStatus, toChatProviderError } from '../helpers/provider-error.helper';
+import { isTransientStatus, toChatProviderError, toKeyRejection } from '../helpers/provider-error.helper';
 import { IChatEndpoint } from '../interfaces/chat-endpoint.interface';
 import { IChatProvider } from '../interfaces/chat-provider.interface';
 import { ILLMRequest, ILLMResult } from '../interfaces/l-l-m-call.interface';
@@ -50,6 +50,7 @@ export class AnthropicChatProvider implements IChatProvider {
    *
    * @param {ILLMRequest} request
    *
+   * @throws {ProviderKeyRejectedError} If the provider refuses the API key
    * @throws {ChatProviderUnavailableError} If the provider is unreachable, rate-limited, overloaded (5xx) or timed out
    * @throws {Error} If the request is rejected or the response has no text
    *
@@ -62,6 +63,12 @@ export class AnthropicChatProvider implements IChatProvider {
     try {
       message = await this.client.messages.create(this.toParams(request), { timeout: request.timeoutMs });
     } catch (error) {
+      const rejection = error instanceof APIError ? toKeyRejection(this.provider, this.model, error.status, undefined) : null;
+
+      if (rejection !== null) {
+        throw rejection;
+      }
+
       const transient =
         error instanceof APIConnectionError ||
         (error instanceof APIError && typeof error.status === 'number' && isTransientStatus(error.status));

@@ -6,6 +6,7 @@ import { ChatMessageRoleEnum, ReasoningEffortEnum } from '@manuals/shared';
 import { QUERY_TRANSLATION_MAX_TOKENS, QUERY_TRANSLATION_TIMEOUT_MS } from '../../../constants';
 import { readPrompt } from '../../../helpers/prompt.helper';
 import { parseJSONAnswer } from '../../providers/helpers/json-answer.helper';
+import { IChatProvider } from '../../providers/interfaces/chat-provider.interface';
 import { ILLMResponseFormat } from '../../providers/interfaces/l-l-m-call.interface';
 import { FallbackChatService } from '../../providers/services/fallback-chat.service';
 import { IQueryTranslation, ITranslatedQuery } from '../interfaces/query.interface';
@@ -88,10 +89,11 @@ export class QueryTranslatorService {
    *
    * @param {string} question
    * @param {string[]} languages ISO 639-1 codes
+   * @param {IChatProvider[]} chatProviders Chain of the workspace
    *
    * @returns {Promise<IQueryTranslation>} Translations in the requested languages only, never equal to the question
    */
-  async translate(question: string, languages: readonly string[]): Promise<IQueryTranslation> {
+  async translate(question: string, languages: readonly string[], chatProviders: readonly IChatProvider[]): Promise<IQueryTranslation> {
     if (languages.length === 0) {
       return NO_TRANSLATION;
     }
@@ -103,7 +105,7 @@ export class QueryTranslatorService {
     }
 
     try {
-      const result = await this.fallbackChatService.generate({
+      const result = await this.fallbackChatService.generate(chatProviders, {
         system: this.prompt,
         messages: [
           {

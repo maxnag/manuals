@@ -6,7 +6,9 @@ import { ChatMessageRoleEnum, GuardrailCodeEnum, IChatResponse } from '@manuals/
 import { CHAT_ANSWER_MAX_TOKENS, CHAT_ANSWER_TIMEOUT_MS } from '../../../constants';
 import { readPrompt } from '../../../helpers/prompt.helper';
 import { EnvType } from '../../config/helpers/env.helper';
+import { IChatProvider } from '../../providers/interfaces/chat-provider.interface';
 import { FallbackChatService } from '../../providers/services/fallback-chat.service';
+import { WorkspaceProvidersService } from '../../providers/services/workspace-providers.service';
 import { IAnalyzedQuery } from '../../search/interfaces/query.interface';
 import { IRankedChunk } from '../../search/interfaces/search.interface';
 import { RetrievalService } from '../../search/services/retrieval.service';
@@ -35,11 +37,13 @@ export class ChatService {
   /**
    * @param {RetrievalService} retrievalService
    * @param {FallbackChatService} fallbackChatService
+   * @param {WorkspaceProvidersService} workspaceProvidersService
    * @param {ConfigService<EnvType, true>} configService
    */
   constructor(
     private readonly retrievalService: RetrievalService,
     private readonly fallbackChatService: FallbackChatService,
+    private readonly workspaceProvidersService: WorkspaceProvidersService,
     private readonly configService: ConfigService<EnvType, true>
   ) {}
 
@@ -49,14 +53,17 @@ export class ChatService {
    *
    * @param {IChatQuery} query
    *
+   * @throws {ConflictException} If the workspace has no API key and may not use the providers of the server
    * @throws {ServiceUnavailableException} If every chat provider is unavailable
    *
    * @returns {Promise<IChatResponse>}
    */
   async ask(query: IChatQuery): Promise<IChatResponse> {
     const startedAt = performance.now();
-    const { analyzed, chunks, maxScore, guardrail } = await this.retrievalService.retrieve(query);
-    const response = guardrail === undefined ? await this.generate(analyzed, chunks, query.category) : this.notFound(analyzed, guardrail);
+    const providers = await this.workspaceProvidersService.forWorkspace(query.workspaceId);
+    const { analyzed, chunks, maxScore, guardrail } = await this.retrievalService.retrieve({ ...query, providers });
+    const response =
+      guardrail === undefined ? await this.generate(analyzed, chunks, providers.chat, query.category) : this.notFound(analyzed, guardrail);
 
     this.logger.log({
       message: 'Question answered',
@@ -78,12 +85,18 @@ export class ChatService {
    *
    * @param {IAnalyzedQuery} analyzed
    * @param {IRankedChunk[]} chunks
+   * @param {IChatProvider[]} chatProviders Chain of the workspace
    * @param {string | undefined} category
    *
    * @returns {Promise<IChatResponse>}
    */
-  private async generate(analyzed: IAnalyzedQuery, chunks: readonly IRankedChunk[], category?: string): Promise<IChatResponse> {
-    const result = await this.fallbackChatService.generate({
+  private async generate(
+    analyzed: IAnalyzedQuery,
+    chunks: readonly IRankedChunk[],
+    chatProviders: readonly IChatProvider[],
+    category?: string
+  ): Promise<IChatResponse> {
+    const result = await this.fallbackChatService.generate(chatProviders, {
       system: this.prompt,
       messages: [{ role: ChatMessageRoleEnum.USER, content: buildAnswerMessage(analyzed.question, analyzed.language, chunks) }],
       temperature: 0,

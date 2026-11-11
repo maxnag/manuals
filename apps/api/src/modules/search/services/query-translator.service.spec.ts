@@ -5,12 +5,15 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { ReasoningEffortEnum } from '@manuals/shared';
 
 import { readPrompt } from '../../../helpers/prompt.helper';
+import { IChatProvider } from '../../providers/interfaces/chat-provider.interface';
 import { ILLMResult } from '../../providers/interfaces/l-l-m-call.interface';
 import { FallbackChatService } from '../../providers/services/fallback-chat.service';
 import { QueryTranslatorService } from './query-translator.service';
 import { TranslationCacheService } from './translation-cache.service';
 
 const QUESTION = 'Jak włączyć blokadę przed dziećmi?';
+
+const CHAT_PROVIDERS: IChatProvider[] = [createMock<IChatProvider>()];
 
 /**
  * Model answer with the given text
@@ -58,9 +61,10 @@ describe('QueryTranslatorService (unit)', () => {
         .spyOn(fallbackChatService, 'generate')
         .mockResolvedValue(answer('{"source_language": "pl", "translations": []}'));
 
-      await service.translate(QUESTION, ['uk', 'ru']);
+      await service.translate(QUESTION, ['uk', 'ru'], CHAT_PROVIDERS);
 
       expect(generateSpy).toHaveBeenCalledWith(
+        CHAT_PROVIDERS,
         expect.objectContaining({
           system: readPrompt('query-translation.md'),
           messages: [{ role: 'user', content: `<target_languages>uk, ru</target_languages>\n<question>${QUESTION}</question>` }],
@@ -86,7 +90,7 @@ describe('QueryTranslatorService (unit)', () => {
         )
       );
 
-      await expect(service.translate(QUESTION, ['uk', 'ru'])).resolves.toEqual({
+      await expect(service.translate(QUESTION, ['uk', 'ru'], CHAT_PROVIDERS)).resolves.toEqual({
         sourceLanguage: 'pl',
         translations: [{ language: 'ru', text: 'Как включить блокировку от детей?' }]
       });
@@ -97,7 +101,7 @@ describe('QueryTranslatorService (unit)', () => {
         .spyOn(fallbackChatService, 'generate')
         .mockResolvedValue(answer(JSON.stringify({ translations: [{ language: 'ru', text: QUESTION.toUpperCase() }] })));
 
-      await expect(service.translate(QUESTION, ['ru'])).resolves.toEqual({ sourceLanguage: null, translations: [] });
+      await expect(service.translate(QUESTION, ['ru'], CHAT_PROVIDERS)).resolves.toEqual({ sourceLanguage: null, translations: [] });
     });
 
     it('drops an unusable source language but keeps the translations', async () => {
@@ -105,7 +109,7 @@ describe('QueryTranslatorService (unit)', () => {
         .spyOn(fallbackChatService, 'generate')
         .mockResolvedValue(answer(JSON.stringify({ source_language: 'Polish', translations: [{ language: 'ru', text: 'Вопрос' }] })));
 
-      await expect(service.translate(QUESTION, ['ru'])).resolves.toEqual({
+      await expect(service.translate(QUESTION, ['ru'], CHAT_PROVIDERS)).resolves.toEqual({
         sourceLanguage: null,
         translations: [{ language: 'ru', text: 'Вопрос' }]
       });
@@ -114,7 +118,7 @@ describe('QueryTranslatorService (unit)', () => {
     it('does not call the model when there is nothing to translate into', async () => {
       const generateSpy = jest.spyOn(fallbackChatService, 'generate');
 
-      await expect(service.translate(QUESTION, [])).resolves.toEqual({ sourceLanguage: null, translations: [] });
+      await expect(service.translate(QUESTION, [], CHAT_PROVIDERS)).resolves.toEqual({ sourceLanguage: null, translations: [] });
       expect(generateSpy).not.toHaveBeenCalled();
     });
 
@@ -123,8 +127,8 @@ describe('QueryTranslatorService (unit)', () => {
         .spyOn(fallbackChatService, 'generate')
         .mockResolvedValue(answer(JSON.stringify({ translations: [{ language: 'ru', text: 'Вопрос' }] })));
 
-      await service.translate(QUESTION, ['ru']);
-      await service.translate(QUESTION, ['ru']);
+      await service.translate(QUESTION, ['ru'], CHAT_PROVIDERS);
+      await service.translate(QUESTION, ['ru'], CHAT_PROVIDERS);
 
       expect(generateSpy).toHaveBeenCalledTimes(1);
     });
@@ -137,8 +141,8 @@ describe('QueryTranslatorService (unit)', () => {
       const generateSpy = jest.spyOn(fallbackChatService, 'generate').mockImplementation(failure);
       const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
 
-      await expect(service.translate(QUESTION, ['ru'])).resolves.toEqual({ sourceLanguage: null, translations: [] });
-      await service.translate(QUESTION, ['ru']);
+      await expect(service.translate(QUESTION, ['ru'], CHAT_PROVIDERS)).resolves.toEqual({ sourceLanguage: null, translations: [] });
+      await service.translate(QUESTION, ['ru'], CHAT_PROVIDERS);
 
       expect(warnSpy).toHaveBeenCalledTimes(2);
       expect(generateSpy).toHaveBeenCalledTimes(2);

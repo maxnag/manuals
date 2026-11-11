@@ -124,7 +124,7 @@ const main = async (): Promise<number> => {
 
   try {
     const evalService = app.get(EvalService);
-    const config = evalService.describeConfig();
+    const config = await evalService.describeConfig(values.workspace);
     const results: IEvalCaseResult[] = [];
 
     console.log(`${cases.length} questions from ${path.relative(CLI_REPOSITORY_ROOT, setPath)}`, config);

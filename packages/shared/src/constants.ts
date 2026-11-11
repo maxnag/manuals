@@ -37,3 +37,13 @@ export const AUTH_PASSWORD_MAX_LENGTH = 128;
  * Longest first or last name accepted
  */
 export const AUTH_NAME_MAX_LENGTH = 100;
+
+/**
+ * Shortest API key accepted: shorter strings are typos, not keys of any provider
+ */
+export const PROVIDER_API_KEY_MIN_LENGTH = 20;
+
+/**
+ * Longest API key accepted: well above the longest keys providers issue, short enough to refuse pasted documents
+ */
+export const PROVIDER_API_KEY_MAX_LENGTH = 512;

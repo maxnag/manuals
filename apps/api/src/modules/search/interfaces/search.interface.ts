@@ -1,5 +1,7 @@
 import { ChunkTypeEnum } from '@manuals/shared';
 
+import { IWorkspaceProviders } from '../../providers/interfaces/workspace-providers.interface';
+
 /**
  * What to search for
  */
@@ -38,6 +40,13 @@ export interface ISearchRequest {
    * @var {number}
    */
   readonly topK?: number;
+
+  /**
+   * Providers of the workspace, their embedding model searches
+   *
+   * @var {IWorkspaceProviders}
+   */
+  readonly providers: IWorkspaceProviders;
 }
 
 /**

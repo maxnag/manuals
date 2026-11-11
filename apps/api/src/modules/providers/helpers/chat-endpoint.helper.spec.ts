@@ -39,7 +39,9 @@ describe('chat-endpoint.helper (unit)', () => {
         baseURL,
         apiKey,
         model,
-        maxTokensParameter: MaxTokensParameterEnum.MAX_TOKENS
+        maxTokensParameter: MaxTokensParameterEnum.MAX_TOKENS,
+        supportsReasoningEffort: true,
+        supportsTemperature: true
       });
     });
 

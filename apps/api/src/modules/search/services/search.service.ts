@@ -1,12 +1,12 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 import { ICategory } from '@manuals/shared';
 
-import { EMBEDDING_PROVIDER, SEARCH_CANDIDATES_PER_QUERY, SEARCH_RRF_K } from '../../../constants';
+import { SEARCH_CANDIDATES_PER_QUERY, SEARCH_RRF_K } from '../../../constants';
 import { extractErrorCodes } from '../../../helpers/error-code.helper';
 import { EnvType } from '../../config/helpers/env.helper';
-import type { IEmbeddingProvider } from '../../providers/interfaces/embedding-provider.interface';
+import { ModelRepository } from '../../providers/repositories/model.repository';
 import { rankByCodeMatch } from '../helpers/code-match.helper';
 import { fuseRankings } from '../helpers/rank-fusion.helper';
 import { collapseTranslations } from '../helpers/translation-dedup.helper';
@@ -28,12 +28,12 @@ export class SearchService {
 
   /**
    * @param {SearchRepository} searchRepository
-   * @param {IEmbeddingProvider} embeddingProvider
+   * @param {ModelRepository} modelRepository
    * @param {ConfigService<EnvType, true>} configService
    */
   constructor(
     private readonly searchRepository: SearchRepository,
-    @Inject(EMBEDDING_PROVIDER) private readonly embeddingProvider: IEmbeddingProvider,
+    private readonly modelRepository: ModelRepository,
     private readonly configService: ConfigService<EnvType, true>
   ) {}
 
@@ -65,8 +65,9 @@ export class SearchService {
       throw new Error('At least one non-empty query is required');
     }
 
-    const { provider, model, dims } = this.embeddingProvider;
-    const modelId = await this.searchRepository.findEmbeddingModelId(provider, model, dims);
+    const { embedding, duplicateSimilarity } = request.providers;
+    const { provider, model, dims } = embedding;
+    const modelId = await this.modelRepository.findEmbeddingModelId(provider, model, dims);
 
     if (modelId === null) {
       this.logger.warn({ message: 'No document is embedded with the active model: run ingestion', provider, model, dims });
@@ -74,7 +75,7 @@ export class SearchService {
       return { chunks: [], maxScore: null, candidateCount: 0 };
     }
 
-    const vectors = await Promise.all(queries.map(query => this.embeddingProvider.embedQuery(query)));
+    const vectors = await Promise.all(queries.map(query => embedding.embedQuery(query)));
     const rankings = await Promise.all(
       vectors.map(vector =>
         this.searchRepository.findNearest({
@@ -91,7 +92,6 @@ export class SearchService {
     const codeRanking = rankByCodeMatch(rankings, codes);
     const fused = fuseRankings(codeRanking.length > 0 ? [...rankings, codeRanking] : rankings, SEARCH_RRF_K);
     const topK: number = request.topK ?? this.configService.get('TOP_K', { infer: true });
-    const duplicateSimilarity = this.configService.get('DUPLICATE_SIMILARITY', { infer: true });
     const chunks = collapseTranslations(fused, duplicateSimilarity, request.preferredLanguage).slice(0, topK);
     const maxScore = fused.length > 0 ? Math.max(...fused.map(chunk => chunk.score)) : null;
 

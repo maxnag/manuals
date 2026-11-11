@@ -1,9 +1,17 @@
 import OpenAI, { APIConnectionError, APIConnectionTimeoutError, APIError } from 'openai';
 import { ChatCompletion } from 'openai/resources/chat/completions';
 
-import { ChatAdapterEnum, ChatMessageRoleEnum, ChatProviderEnum, MaxTokensParameterEnum, ReasoningEffortEnum } from '@manuals/shared';
+import {
+  APIErrorCodeEnum,
+  ChatAdapterEnum,
+  ChatMessageRoleEnum,
+  ChatProviderEnum,
+  MaxTokensParameterEnum,
+  ReasoningEffortEnum
+} from '@manuals/shared';
 
 import { ChatProviderUnavailableError } from '../errors/chat-provider-unavailable.error';
+import { ProviderKeyRejectedError } from '../errors/provider-key-rejected.error';
 import { IChatEndpoint } from '../interfaces/chat-endpoint.interface';
 import { ILLMRequest } from '../interfaces/l-l-m-call.interface';
 import { OpenAICompatibleChatProvider } from './open-a-i-compatible-chat.provider';
@@ -14,7 +22,9 @@ const endpoint: IChatEndpoint = {
   baseURL: 'http://localhost:11434/v1',
   apiKey: 'not-needed',
   model: 'qwen3.8:27b-mlx',
-  maxTokensParameter: MaxTokensParameterEnum.MAX_TOKENS
+  maxTokensParameter: MaxTokensParameterEnum.MAX_TOKENS,
+  supportsReasoningEffort: true,
+  supportsTemperature: true
 };
 
 const request: ILLMRequest = {
@@ -149,12 +159,43 @@ describe('OpenAICompatibleChatProvider (unit)', () => {
 
     it.each([
       ['400', APIError.generate(400, { error: 'bad request' }, 'bad request', new Headers())],
-      ['401', APIError.generate(401, { error: 'unauthorized' }, 'unauthorized', new Headers())],
       ['404', APIError.generate(404, { error: 'model not found' }, 'model not found', new Headers())]
     ])('passes %s through: the request is wrong, another provider would only hide it', async (_case, error) => {
       createSpy.mockRejectedValue(error);
 
       await expect(provider.generate(request)).rejects.toBe(error);
+    });
+
+    it('turns 401 into a rejected key: the user has to fix it, another provider would only hide it', async () => {
+      createSpy.mockRejectedValue(APIError.generate(401, { error: 'unauthorized' }, 'unauthorized', new Headers()));
+
+      await expect(provider.generate(request)).rejects.toMatchObject({
+        name: ProviderKeyRejectedError.name,
+        code: APIErrorCodeEnum.PROVIDER_KEY_INVALID
+      });
+    });
+
+    it('turns 429 insufficient_quota into an empty account, not into "unavailable" that would send the chain on', async () => {
+      createSpy.mockRejectedValue(
+        APIError.generate(429, { error: { code: 'insufficient_quota', message: 'quota' } }, 'quota', new Headers())
+      );
+
+      await expect(provider.generate(request)).rejects.toMatchObject({
+        name: ProviderKeyRejectedError.name,
+        code: APIErrorCodeEnum.PROVIDER_QUOTA_EXCEEDED
+      });
+    });
+
+    it('leaves out temperature and reasoning_effort for a model that rejects them', async () => {
+      build({ supportsTemperature: false, supportsReasoningEffort: false });
+      createSpy.mockResolvedValue(completion('ok'));
+
+      await provider.generate(request);
+
+      const [params] = createSpy.mock.calls[0] ?? [];
+
+      expect(params).not.toHaveProperty('temperature');
+      expect(params).not.toHaveProperty('reasoning_effort');
     });
   });
 });

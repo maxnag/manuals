@@ -68,6 +68,13 @@ export class IngestionConsumer extends WorkerHost {
       languages
     });
 
+    if (report.outcome === IngestOutcomeEnum.UNCHANGED) {
+      await this.documentRepository.updateStatus(workspaceId, documentId, DocumentStatusEnum.READY);
+      this.logger.log({ message: 'Document ready, nothing to embed', document_id: documentId, chunks: report.chunks });
+
+      return;
+    }
+
     if (report.outcome !== IngestOutcomeEnum.INGESTED) {
       await this.documentRepository.updateStatus(workspaceId, documentId, DocumentStatusEnum.FAILED, report.note ?? report.outcome);
       this.logger.log({ message: 'Document failed', document_id: documentId, outcome: report.outcome });

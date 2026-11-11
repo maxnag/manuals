@@ -1,9 +1,9 @@
 import { createMock } from '@golevelup/ts-jest';
-import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
 
 import { ChunkTypeEnum, GuardrailCodeEnum } from '@manuals/shared';
 
+import { IWorkspaceProviders } from '../../providers/interfaces/workspace-providers.interface';
 import { IAnalyzedQuery } from '../interfaces/query.interface';
 import { IRankedChunk } from '../interfaces/search.interface';
 import { QueryAnalyzerService } from './query-analyzer.service';
@@ -12,6 +12,8 @@ import { SearchService } from './search.service';
 
 const WORKSPACE_ID = '7b1f0c1e-3c55-4c43-9c43-2d5a8f1e9a10';
 const THRESHOLD = 0.55;
+
+const PROVIDERS = createMock<IWorkspaceProviders>({ scoreThreshold: THRESHOLD });
 
 const OVEN: IRankedChunk = {
   id: '11',
@@ -56,8 +58,7 @@ describe('RetrievalService (unit)', () => {
       providers: [
         RetrievalService,
         { provide: QueryAnalyzerService, useValue: createMock<QueryAnalyzerService>() },
-        { provide: SearchService, useValue: createMock<SearchService>() },
-        { provide: ConfigService, useValue: createMock<ConfigService>() }
+        { provide: SearchService, useValue: createMock<SearchService>() }
       ]
     }).compile();
 
@@ -65,9 +66,6 @@ describe('RetrievalService (unit)', () => {
     queryAnalyzerService = moduleFixture.get(QueryAnalyzerService);
     searchService = moduleFixture.get(SearchService);
 
-    jest
-      .spyOn(moduleFixture.get(ConfigService), 'get')
-      .mockImplementation((key: string) => (key === 'SCORE_THRESHOLD' ? THRESHOLD : undefined));
     jest.spyOn(queryAnalyzerService, 'analyze').mockImplementation(({ question }) => Promise.resolve(analyzedOf(question)));
   });
 
@@ -84,7 +82,7 @@ describe('RetrievalService (unit)', () => {
     it('searches the workspace with the question and its translations, preferring the language of the question', async () => {
       const analyzeSpy = jest.spyOn(queryAnalyzerService, 'analyze');
       const searchSpy = jest.spyOn(searchService, 'search').mockResolvedValue({ chunks: [OVEN], maxScore: 0.7, candidateCount: 4 });
-      const request = { workspaceId: WORKSPACE_ID, question: 'Co oznacza E-5?', category: 'oven' };
+      const request = { workspaceId: WORKSPACE_ID, question: 'Co oznacza E-5?', category: 'oven', providers: PROVIDERS };
 
       await expect(service.retrieve(request)).resolves.toEqual({
         analyzed: analyzedOf(request.question),
@@ -96,14 +94,15 @@ describe('RetrievalService (unit)', () => {
         workspaceId: WORKSPACE_ID,
         queries: [request.question, `ru: ${request.question}`],
         category: 'oven',
-        preferredLanguage: 'pl'
+        preferredLanguage: 'pl',
+        providers: PROVIDERS
       });
     });
 
     it('lets passages through at exactly the threshold', async () => {
       jest.spyOn(searchService, 'search').mockResolvedValue({ chunks: [OVEN], maxScore: THRESHOLD, candidateCount: 1 });
 
-      const retrieval = await service.retrieve({ workspaceId: WORKSPACE_ID, question: 'Датчик температуры' });
+      const retrieval = await service.retrieve({ workspaceId: WORKSPACE_ID, providers: PROVIDERS, question: 'Датчик температуры' });
 
       expect(retrieval.guardrail).toBeUndefined();
     });
@@ -117,13 +116,17 @@ describe('RetrievalService (unit)', () => {
 
       jest.spyOn(searchService, 'search').mockResolvedValue({ chunks, maxScore, candidateCount: chunks.length });
 
-      await expect(service.retrieve({ workspaceId: WORKSPACE_ID, question })).resolves.toMatchObject({ chunks, maxScore, guardrail });
+      await expect(service.retrieve({ workspaceId: WORKSPACE_ID, providers: PROVIDERS, question })).resolves.toMatchObject({
+        chunks,
+        maxScore,
+        guardrail
+      });
     });
 
     it('matches a code written another way (Cyrillic Е, no hyphen)', async () => {
       jest.spyOn(searchService, 'search').mockResolvedValue({ chunks: [OVEN], maxScore: 0.7, candidateCount: 1 });
 
-      const retrieval = await service.retrieve({ workspaceId: WORKSPACE_ID, question: 'Духовка показывает Е5' });
+      const retrieval = await service.retrieve({ workspaceId: WORKSPACE_ID, providers: PROVIDERS, question: 'Духовка показывает Е5' });
 
       expect(retrieval.guardrail).toBeUndefined();
     });
@@ -131,7 +134,9 @@ describe('RetrievalService (unit)', () => {
     it('propagates a search failure', async () => {
       jest.spyOn(searchService, 'search').mockRejectedValue(new Error('connection refused'));
 
-      await expect(service.retrieve({ workspaceId: WORKSPACE_ID, question: 'E-5' })).rejects.toThrow('connection refused');
+      await expect(service.retrieve({ workspaceId: WORKSPACE_ID, providers: PROVIDERS, question: 'E-5' })).rejects.toThrow(
+        'connection refused'
+      );
     });
   });
 });

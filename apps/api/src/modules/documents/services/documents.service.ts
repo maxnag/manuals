@@ -22,6 +22,7 @@ import {
 } from '../../../constants';
 import { sha256 } from '../../../helpers/hash.helper';
 import { DocumentRepository } from '../../ingestion/repositories/document.repository';
+import { WorkspaceProvidersService } from '../../providers/services/workspace-providers.service';
 import type { IFileStorage } from '../../storage/interfaces/file-storage.interface';
 import { uploadFileName } from '../helpers/file-name.helper';
 import { documentStorageKey } from '../helpers/storage-key.helper';
@@ -40,11 +41,13 @@ export class DocumentsService {
   private readonly logger = new Logger(DocumentsService.name);
 
   /**
+   * @param {WorkspaceProvidersService} workspaceProvidersService
    * @param {DocumentRepository} documentRepository
    * @param {IFileStorage} fileStorage
    * @param {Queue<IIngestionJob>} ingestionQueue
    */
   constructor(
+    private readonly workspaceProvidersService: WorkspaceProvidersService,
     private readonly documentRepository: DocumentRepository,
     @Inject(FILE_STORAGE) private readonly fileStorage: IFileStorage,
     @InjectQueue(INGESTION_QUEUE) private readonly ingestionQueue: Queue<IIngestionJob>
@@ -59,6 +62,8 @@ export class DocumentsService {
    * @param {IDocumentUpload} upload
    *
    * @throws {BadRequestException} If there is no file or it is not a PDF
+   * @throws {ConflictException} If the workspace has no API key and may not use the providers of the server: refused
+   * before anything is stored, rather than queued to fail
    * @throws {ServiceUnavailableException} If the file cannot be stored or queued
    *
    * @returns {Promise<IDocument>}
@@ -71,6 +76,8 @@ export class DocumentsService {
     if (file.buffer.subarray(0, DOCUMENT_PDF_SIGNATURE.length).toString('latin1') !== DOCUMENT_PDF_SIGNATURE) {
       throw new BadRequestException('Only PDF files are accepted');
     }
+
+    await this.workspaceProvidersService.forWorkspace(workspaceId);
 
     const fileHash = sha256(file.buffer);
     const existing = await this.documentRepository.findByHash(workspaceId, fileHash);
@@ -165,6 +172,32 @@ export class DocumentsService {
   }
 
   /**
+   * Queues every settled document of the workspace for ingestion again, e.g. when its embedding model changed:
+   * vectors of the old model are not searched with the new one. Unchanged chunks that already have vectors of the
+   * new model are not embedded again. The stored file is reused; the languages kept the first time are kept again
+   *
+   * @param {string} workspaceId
+   *
+   * @throws {Error} If the queue is unavailable
+   *
+   * @returns {Promise<number>} Documents queued
+   */
+  async reindex(workspaceId: string): Promise<number> {
+    const documents = (await this.documentRepository.findAll(workspaceId)).filter(
+      document => document.status === DocumentStatusEnum.READY || document.status === DocumentStatusEnum.FAILED
+    );
+
+    for (const document of documents) {
+      await this.documentRepository.updateStatus(workspaceId, document.id, DocumentStatusEnum.PENDING);
+      await this.queue(workspaceId, document.id, document.languages.length > 0 ? document.languages : undefined);
+    }
+
+    this.logger.log({ message: 'Documents queued for reindexing', workspace_id: workspaceId, documents: documents.length });
+
+    return documents.length;
+  }
+
+  /**
    * Stores the file and queues its ingestion; on failure the document is marked failed, not left pending forever
    *
    * @param {string} workspaceId
@@ -184,17 +217,7 @@ export class DocumentsService {
   ): Promise<void> {
     try {
       await this.fileStorage.put(documentStorageKey(workspaceId, document.id), content);
-      await this.ingestionQueue.add(
-        'ingest',
-        { workspaceId, documentId: document.id, languages },
-        {
-          jobId: document.id,
-          attempts: INGESTION_JOB_ATTEMPTS,
-          backoff: { type: 'exponential', delay: INGESTION_JOB_BACKOFF_MS },
-          removeOnComplete: true,
-          removeOnFail: true
-        }
-      );
+      await this.queue(workspaceId, document.id, languages);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
 
@@ -209,5 +232,30 @@ export class DocumentsService {
         { cause: error }
       );
     }
+  }
+
+  /**
+   * Adds the ingestion job of a document; the document id is the job id, so a document is never queued twice
+   *
+   * @param {string} workspaceId
+   * @param {string} documentId
+   * @param {string[] | undefined} languages
+   *
+   * @throws {Error} If the queue is unavailable
+   *
+   * @returns {Promise<void>}
+   */
+  private async queue(workspaceId: string, documentId: string, languages: readonly string[] | undefined): Promise<void> {
+    await this.ingestionQueue.add(
+      'ingest',
+      { workspaceId, documentId, languages },
+      {
+        jobId: documentId,
+        attempts: INGESTION_JOB_ATTEMPTS,
+        backoff: { type: 'exponential', delay: INGESTION_JOB_BACKOFF_MS },
+        removeOnComplete: true,
+        removeOnFail: true
+      }
+    );
   }
 }

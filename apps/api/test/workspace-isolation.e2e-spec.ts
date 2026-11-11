@@ -11,7 +11,7 @@ import { App } from 'supertest/types';
 
 import { DocumentStatusEnum, IAuthResponse, IDocument } from '@manuals/shared';
 
-import { EMBEDDING_PROVIDER, FILE_STORAGE, INGESTION_QUEUE } from '../src/constants';
+import { FILE_STORAGE, INGESTION_QUEUE } from '../src/constants';
 import { AuthController } from '../src/modules/auth/controllers/auth.controller';
 import { UserRepository } from '../src/modules/auth/repositories/user.repository';
 import { AuthService } from '../src/modules/auth/services/auth.service';
@@ -21,7 +21,9 @@ import { DatabaseService } from '../src/modules/database/services/database.servi
 import { DocumentsController } from '../src/modules/documents/controllers/documents.controller';
 import { DocumentsService } from '../src/modules/documents/services/documents.service';
 import { DocumentRepository } from '../src/modules/ingestion/repositories/document.repository';
-import { IEmbeddingProvider } from '../src/modules/providers/interfaces/embedding-provider.interface';
+import { IWorkspaceProviders } from '../src/modules/providers/interfaces/workspace-providers.interface';
+import { ModelRepository } from '../src/modules/providers/repositories/model.repository';
+import { WorkspaceProvidersService } from '../src/modules/providers/services/workspace-providers.service';
 import { CategoriesController } from '../src/modules/search/controllers/categories.controller';
 import { SearchRepository } from '../src/modules/search/repositories/search.repository';
 import { SearchService } from '../src/modules/search/services/search.service';
@@ -94,12 +96,16 @@ describe('Workspace isolation over HTTP (e2e, rag_test)', () => {
         DocumentRepository,
         SearchService,
         SearchRepository,
+        ModelRepository,
         DatabaseService,
         { provide: ConfigService, useValue: configService },
         { provide: LoginThrottleService, useValue: createMock<LoginThrottleService>() },
         { provide: FILE_STORAGE, useValue: createMock<IFileStorage>() },
-        { provide: getQueueToken(INGESTION_QUEUE), useValue: createMock<Queue>() },
-        { provide: EMBEDDING_PROVIDER, useValue: createMock<IEmbeddingProvider>() }
+        {
+          provide: WorkspaceProvidersService,
+          useValue: createMock<WorkspaceProvidersService>({ forWorkspace: () => Promise.resolve(createMock<IWorkspaceProviders>()) })
+        },
+        { provide: getQueueToken(INGESTION_QUEUE), useValue: createMock<Queue>() }
       ]
     }).compile();
 

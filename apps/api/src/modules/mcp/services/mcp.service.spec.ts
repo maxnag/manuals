@@ -7,6 +7,8 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { ChunkTypeEnum, GuardrailCodeEnum } from '@manuals/shared';
 
 import { MCP_TOOL_CATEGORIES, MCP_TOOL_SEARCH } from '../../../constants';
+import { IWorkspaceProviders } from '../../providers/interfaces/workspace-providers.interface';
+import { WorkspaceProvidersService } from '../../providers/services/workspace-providers.service';
 import { IAnalyzedQuery } from '../../search/interfaces/query.interface';
 import { IRetrieval } from '../../search/interfaces/retrieval.interface';
 import { IRankedChunk } from '../../search/interfaces/search.interface';
@@ -16,6 +18,7 @@ import { McpService } from './mcp.service';
 
 const WORKSPACE_ID = '7b1f0c1e-3c55-4c43-9c43-2d5a8f1e9a10';
 const CONFIG: Record<string, unknown> = { MCP_WORKSPACE_ID: WORKSPACE_ID };
+const PROVIDERS = createMock<IWorkspaceProviders>();
 
 const ANALYZED: IAnalyzedQuery = {
   question: 'Co oznacza błąd E-5?',
@@ -104,6 +107,10 @@ describe('McpService (unit)', () => {
         McpService,
         { provide: RetrievalService, useValue: createMock<RetrievalService>() },
         { provide: SearchService, useValue: createMock<SearchService>() },
+        {
+          provide: WorkspaceProvidersService,
+          useValue: createMock<WorkspaceProvidersService>({ forWorkspace: () => Promise.resolve(PROVIDERS) })
+        },
         { provide: ConfigService, useValue: createMock<ConfigService>() }
       ]
     }).compile();
@@ -149,7 +156,12 @@ describe('McpService (unit)', () => {
     const result = await callTool(MCP_TOOL_SEARCH, { query: ` ${ANALYZED.question} `, category: 'oven' });
 
     expect(result.isError).toBeUndefined();
-    expect(retrieveSpy).toHaveBeenCalledWith({ workspaceId: WORKSPACE_ID, question: ANALYZED.question, category: 'oven' });
+    expect(retrieveSpy).toHaveBeenCalledWith({
+      workspaceId: WORKSPACE_ID,
+      question: ANALYZED.question,
+      category: 'oven',
+      providers: PROVIDERS
+    });
     expect(payloadOf(result)).toEqual({
       question_language: 'pl',
       max_score: 0.75,

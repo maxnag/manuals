@@ -4,7 +4,7 @@
  */
 export interface IEmbeddingProvider {
   /**
-   * Provider name as stored in embedding_models.provider, e.g. "ollama"
+   * Provider code as stored in providers.code, e.g. "ollama"
    *
    * @var {string}
    */

@@ -115,6 +115,28 @@ export enum MaxTokensParameterEnum {
 }
 
 /**
+ * Whose providers a workspace uses
+ */
+export enum ProviderSourceEnum {
+  /**
+   * The API key the user stored for the workspace
+   */
+  WORKSPACE = 'workspace',
+  /**
+   * The providers of the server environment
+   */
+  SERVER = 'server'
+}
+
+/**
+ * What a model of the catalog does; mirrors the models_kind_check constraint
+ */
+export enum ModelKindEnum {
+  CHAT = 'chat',
+  EMBEDDING = 'embedding'
+}
+
+/**
  * Author of a message sent to a chat model; the system prompt is passed separately
  */
 export enum ChatMessageRoleEnum {
@@ -145,7 +167,27 @@ export enum APIErrorCodeEnum {
   /**
    * Too many failed sign-ins for one email; it is locked for a while
    */
-  TOO_MANY_ATTEMPTS = 'too_many_attempts'
+  TOO_MANY_ATTEMPTS = 'too_many_attempts',
+  /**
+   * The workspace has no API key of a provider, and the server does not lend its own
+   */
+  PROVIDER_KEY_MISSING = 'provider_key_missing',
+  /**
+   * The server has no master key to encrypt API keys with
+   */
+  PROVIDER_KEYS_UNAVAILABLE = 'provider_keys_unavailable',
+  /**
+   * The provider rejected the API key of the workspace: wrong, revoked or without access to the model
+   */
+  PROVIDER_KEY_INVALID = 'provider_key_invalid',
+  /**
+   * The account of the API key has no money or credits left
+   */
+  PROVIDER_QUOTA_EXCEEDED = 'provider_quota_exceeded',
+  /**
+   * The provider could not be reached to check the API key; nothing was saved
+   */
+  PROVIDER_KEY_UNVERIFIED = 'provider_key_unverified'
 }
 
 /**

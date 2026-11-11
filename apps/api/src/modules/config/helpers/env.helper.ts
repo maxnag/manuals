@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { ChatProviderEnum, EmbeddingProviderEnum, NodeEnvEnum, ReasoningEffortEnum, StorageDriverEnum } from '@manuals/shared';
 
-import { DEFAULT_WORKSPACE_ID, PGVECTOR_HNSW_MAX_DIMS } from '../../../constants';
+import { DEFAULT_WORKSPACE_ID, PGVECTOR_HNSW_MAX_DIMS, PROVIDER_KEY_MASTER_KEY_BYTES } from '../../../constants';
 
 /**
  * Wraps a schema so that a blank value from a `.env` file (`KEY=`) counts as "not set"
@@ -31,6 +31,42 @@ const chatProviderChain = z
   .refine(list => new Set(list).size === list.length, 'providers must not repeat');
 
 /**
+ * Versioned master keys of the users' API keys: "1:<base64>,2:<base64>" → Map { 1 → key, 2 → key }.
+ * New keys are encrypted with the highest version; older versions stay only to decrypt keys not re-encrypted yet
+ */
+const masterKeys = z
+  .string()
+  .transform((value, ctx) => {
+    const keys = new Map<number, Buffer>();
+
+    for (const entry of value
+      .split(',')
+      .map(item => item.trim())
+      .filter(Boolean)) {
+      const separator = entry.indexOf(':');
+      const version = +entry.slice(0, separator);
+      const key = Buffer.from(entry.slice(separator + 1), 'base64');
+
+      if (separator < 1 || !Number.isInteger(version) || version < 1 || keys.has(version)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `"${entry.slice(0, separator)}" is not a new positive version: use "1:<base64>,2:<base64>"`
+        });
+      } else if (key.length !== PROVIDER_KEY_MASTER_KEY_BYTES) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `version ${version} must be ${PROVIDER_KEY_MASTER_KEY_BYTES} bytes: openssl rand -base64 ${PROVIDER_KEY_MASTER_KEY_BYTES}`
+        });
+      } else {
+        keys.set(version, key);
+      }
+    }
+
+    return keys;
+  })
+  .refine(keys => keys.size > 0, 'at least one "<version>:<base64>" is required');
+
+/**
  * Shape and defaults of every environment variable the API reads
  */
 const baseEnvSchema = z.object({
@@ -42,6 +78,9 @@ const baseEnvSchema = z.object({
 
   AUTH_JWT_SECRET: z.string().min(32, 'must be at least 32 characters: openssl rand -base64 48'),
   AUTH_SESSION_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(30),
+
+  PROVIDER_ENV_FALLBACK: z.stringbool().default(false),
+  PROVIDER_KEY_ENCRYPTION_KEYS: optional(masterKeys),
 
   STORAGE_DRIVER: z.enum(StorageDriverEnum).default(StorageDriverEnum.LOCAL),
   STORAGE_LOCAL_DIRECTORY: z.string().min(1).default('storage/uploads'),
@@ -108,8 +147,8 @@ const EMBEDDING_PROVIDER_REQUIREMENTS: Record<EmbeddingProviderEnum, (keyof z.in
 };
 
 /**
- * Fail fast: every provider the configuration uses must have its key and model,
- * so the API refuses to start instead of failing on the first request
+ * Fail fast: every provider the configuration uses must have its key and model, and without the server fallback
+ * the master key of the users' API keys must be set, so the API refuses to start instead of failing on the first request
  */
 export const envSchema = baseEnvSchema.superRefine((env, ctx) => {
   const requireVars = (keys: (keyof typeof env)[], reason: string): void => {
@@ -125,6 +164,10 @@ export const envSchema = baseEnvSchema.superRefine((env, ctx) => {
   }
 
   requireVars(EMBEDDING_PROVIDER_REQUIREMENTS[env.EMBEDDING_PROVIDER], `EMBEDDING_PROVIDER is "${env.EMBEDDING_PROVIDER}"`);
+
+  if (!env.PROVIDER_ENV_FALLBACK) {
+    requireVars(['PROVIDER_KEY_ENCRYPTION_KEYS'], 'PROVIDER_ENV_FALLBACK is off, so users need their own API keys');
+  }
 });
 
 /**

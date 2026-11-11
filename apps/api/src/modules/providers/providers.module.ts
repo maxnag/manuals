@@ -1,22 +1,24 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { APP_FILTER } from '@nestjs/core';
 
-import { ChatAdapterEnum } from '@manuals/shared';
-
-import { CHAT_PROVIDER_CHAIN, EMBEDDING_PROVIDER } from '../../constants';
+import { SERVER_CHAT_PROVIDER_CHAIN, SERVER_EMBEDDING_PROVIDER } from '../../constants';
 import { EnvType } from '../config/helpers/env.helper';
+import { ProviderKeyRejectedFilter } from './filters/provider-key-rejected.filter';
 import { resolveChatEndpoints } from './helpers/chat-endpoint.helper';
+import { createChatProvider } from './helpers/chat-provider.helper';
 import { resolveEmbeddingEndpoint } from './helpers/embedding-endpoint.helper';
-import { IChatEndpoint } from './interfaces/chat-endpoint.interface';
 import { IChatProvider } from './interfaces/chat-provider.interface';
 import { IEmbeddingProvider } from './interfaces/embedding-provider.interface';
-import { AnthropicChatProvider } from './services/anthropic-chat.provider';
+import { ModelRepository } from './repositories/model.repository';
+import { ProviderKeyRepository } from './repositories/provider-key.repository';
 import { FallbackChatService } from './services/fallback-chat.service';
-import { OpenAICompatibleChatProvider } from './services/open-a-i-compatible-chat.provider';
 import { OpenAICompatibleEmbeddingProvider } from './services/open-a-i-compatible-embedding.provider';
+import { ProviderKeyCipherService } from './services/provider-key-cipher.service';
+import { WorkspaceProvidersService } from './services/workspace-providers.service';
 
 /**
- * Builds the embedding provider of the configuration
+ * Builds the embedding provider of the server environment
  *
  * @param {ConfigService<EnvType, true>} configService
  *
@@ -37,22 +39,6 @@ const createEmbeddingProvider = (configService: ConfigService<EnvType, true>): I
       CUSTOM_API_KEY: configService.get('CUSTOM_API_KEY', { infer: true })
     })
   );
-
-/**
- * Builds the adapter that speaks the API family of an endpoint
- *
- * @param {IChatEndpoint} endpoint
- *
- * @returns {IChatProvider}
- */
-const createChatProvider = (endpoint: IChatEndpoint): IChatProvider => {
-  switch (endpoint.adapter) {
-    case ChatAdapterEnum.OPENAI_COMPATIBLE:
-      return new OpenAICompatibleChatProvider(endpoint);
-    case ChatAdapterEnum.ANTHROPIC:
-      return new AnthropicChatProvider(endpoint);
-  }
-};
 
 /**
  * Builds the fallback chain of CHAT_PROVIDERS at startup; the environment schema has already rejected
@@ -81,15 +67,20 @@ const createChatProviderChain = (configService: ConfigService<EnvType, true>): I
   }).map(createChatProvider);
 
 /**
- * Providers module: the active embedding provider behind the EMBEDDING_PROVIDER token
- * and the chat fallback chain behind FallbackChatService
+ * Providers module. The providers of the server environment stay inside the module: other modules get the providers
+ * of a workspace from WorkspaceProvidersService, so no code path can bypass the user's own key
  */
 @Module({
   providers: [
-    { provide: EMBEDDING_PROVIDER, inject: [ConfigService], useFactory: createEmbeddingProvider },
-    { provide: CHAT_PROVIDER_CHAIN, inject: [ConfigService], useFactory: createChatProviderChain },
-    FallbackChatService
+    { provide: SERVER_EMBEDDING_PROVIDER, inject: [ConfigService], useFactory: createEmbeddingProvider },
+    { provide: SERVER_CHAT_PROVIDER_CHAIN, inject: [ConfigService], useFactory: createChatProviderChain },
+    FallbackChatService,
+    ModelRepository,
+    ProviderKeyRepository,
+    ProviderKeyCipherService,
+    WorkspaceProvidersService,
+    { provide: APP_FILTER, useClass: ProviderKeyRejectedFilter }
   ],
-  exports: [EMBEDDING_PROVIDER, CHAT_PROVIDER_CHAIN, FallbackChatService]
+  exports: [FallbackChatService, ModelRepository, ProviderKeyRepository, ProviderKeyCipherService, WorkspaceProvidersService]
 })
 export class ProvidersModule {}

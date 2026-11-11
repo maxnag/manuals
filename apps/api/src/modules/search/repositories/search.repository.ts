@@ -18,24 +18,6 @@ export class SearchRepository {
   constructor(private readonly databaseService: DatabaseService) {}
 
   /**
-   * Id of an embedding model; null when no document has been embedded with it yet
-   *
-   * @param {string} provider
-   * @param {string} model
-   * @param {number} dims
-   *
-   * @returns {Promise<number | null>}
-   */
-  async findEmbeddingModelId(provider: string, model: string, dims: number): Promise<number | null> {
-    const { rows } = await this.databaseService.query<{ id: number }>(
-      'SELECT id FROM embedding_models WHERE provider = $1 AND model = $2 AND dims = $3',
-      [provider, model, dims]
-    );
-
-    return rows[0]?.id ?? null;
-  }
-
-  /**
    * Categories of the ready documents of a workspace, alphabetically
    *
    * @param {string} workspaceId

@@ -1,14 +1,12 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 import { GuardrailCodeEnum, IChatResponse, ISource } from '@manuals/shared';
 
-import { CHAT_PROVIDER_CHAIN, EMBEDDING_PROVIDER } from '../../../constants';
 import { ChatService } from '../../chat/services/chat.service';
 import { EnvType } from '../../config/helpers/env.helper';
 import { LanguageDetectorService } from '../../language/services/language-detector.service';
-import { IChatProvider } from '../../providers/interfaces/chat-provider.interface';
-import type { IEmbeddingProvider } from '../../providers/interfaces/embedding-provider.interface';
+import { WorkspaceProvidersService } from '../../providers/services/workspace-providers.service';
 import { RetrievalService } from '../../search/services/retrieval.service';
 import {
   checkCitations,
@@ -30,35 +28,38 @@ export class EvalService {
    * @param {RetrievalService} retrievalService
    * @param {ChatService} chatService
    * @param {LanguageDetectorService} languageDetectorService
-   * @param {IEmbeddingProvider} embeddingProvider
-   * @param {IChatProvider[]} chatProviders
+   * @param {WorkspaceProvidersService} workspaceProvidersService
    * @param {ConfigService<EnvType, true>} configService
    */
   constructor(
     private readonly retrievalService: RetrievalService,
     private readonly chatService: ChatService,
     private readonly languageDetectorService: LanguageDetectorService,
-    @Inject(EMBEDDING_PROVIDER) private readonly embeddingProvider: IEmbeddingProvider,
-    @Inject(CHAT_PROVIDER_CHAIN) private readonly chatProviders: readonly IChatProvider[],
+    private readonly workspaceProvidersService: WorkspaceProvidersService,
     private readonly configService: ConfigService<EnvType, true>
   ) {}
 
   /**
-   * Models and retrieval settings of this run
+   * Models and retrieval settings of a run over a workspace
    *
-   * @returns {IEvalConfig}
+   * @param {string} workspaceId
+   *
+   * @throws {ConflictException} If the workspace has no API key and may not use the providers of the server
+   *
+   * @returns {Promise<IEvalConfig>}
    */
-  describeConfig(): IEvalConfig {
-    const { provider, model, dims } = this.embeddingProvider;
+  async describeConfig(workspaceId: string): Promise<IEvalConfig> {
+    const providers = await this.workspaceProvidersService.forWorkspace(workspaceId);
+    const { provider, model, dims } = providers.embedding;
 
     return {
       embedding: `${provider}/${model}@${dims}`,
       queryInstruction: this.configService.get('EMBEDDING_QUERY_INSTRUCTION', { infer: true }) !== undefined,
-      chat: this.chatProviders.map(chatProvider => `${chatProvider.provider}/${chatProvider.model}`),
+      chat: providers.chat.map(chatProvider => `${chatProvider.provider}/${chatProvider.model}`),
       reasoningEffort: this.configService.get('CHAT_REASONING_EFFORT', { infer: true }),
-      scoreThreshold: this.configService.get('SCORE_THRESHOLD', { infer: true }),
+      scoreThreshold: providers.scoreThreshold,
       topK: this.configService.get('TOP_K', { infer: true }),
-      duplicateSimilarity: this.configService.get('DUPLICATE_SIMILARITY', { infer: true })
+      duplicateSimilarity: providers.duplicateSimilarity
     };
   }
 
@@ -75,7 +76,8 @@ export class EvalService {
    */
   async evaluate(evalCase: IEvalCase, options: IEvalOptions): Promise<IEvalCaseResult> {
     const query = { workspaceId: options.workspaceId, question: evalCase.question, category: evalCase.category };
-    const { chunks, maxScore } = await this.retrievalService.retrieve(query);
+    const providers = await this.workspaceProvidersService.forWorkspace(options.workspaceId);
+    const { chunks, maxScore } = await this.retrievalService.retrieve({ ...query, providers });
     const retrieval = {
       id: evalCase.id,
       kind: evalCase.kind,

@@ -4,7 +4,7 @@ import { ChatCompletion, ChatCompletionCreateParamsNonStreaming } from 'openai/r
 import { MaxTokensParameterEnum } from '@manuals/shared';
 
 import { CHAT_MAX_RETRIES } from '../../../constants';
-import { isTransientStatus, toChatProviderError } from '../helpers/provider-error.helper';
+import { isTransientStatus, toChatProviderError, toKeyRejection } from '../helpers/provider-error.helper';
 import { IChatEndpoint } from '../interfaces/chat-endpoint.interface';
 import { IChatProvider } from '../interfaces/chat-provider.interface';
 import { ILLMRequest, ILLMResult } from '../interfaces/l-l-m-call.interface';
@@ -48,6 +48,7 @@ export class OpenAICompatibleChatProvider implements IChatProvider {
    *
    * @param {ILLMRequest} request
    *
+   * @throws {ProviderKeyRejectedError} If the provider refuses the API key or its account has no money left
    * @throws {ChatProviderUnavailableError} If the provider is unreachable, rate-limited, failing (5xx) or timed out
    * @throws {Error} If the request is rejected or the response has no message
    *
@@ -60,6 +61,12 @@ export class OpenAICompatibleChatProvider implements IChatProvider {
     try {
       completion = await this.client.chat.completions.create(this.toParams(request), { timeout: request.timeoutMs });
     } catch (error) {
+      const rejection = error instanceof APIError ? toKeyRejection(this.provider, this.model, error.status, error.code) : null;
+
+      if (rejection !== null) {
+        throw rejection;
+      }
+
       const transient =
         error instanceof APIConnectionError ||
         (error instanceof APIError && typeof error.status === 'number' && isTransientStatus(error.status));
@@ -88,7 +95,8 @@ export class OpenAICompatibleChatProvider implements IChatProvider {
   }
 
   /**
-   * Maps the request to the parameters of this dialect. The schema of a JSON answer is sent without `strict`:
+   * Maps the request to the parameters of this dialect; parameters the model does not accept are left out.
+   * The schema of a JSON answer is sent without `strict`:
    * OpenAI strict mode rejects schemas whose `required` does not list every property, Ollama compiles it into a grammar anyway
    *
    * @param {ILLMRequest} request
@@ -107,8 +115,8 @@ export class OpenAICompatibleChatProvider implements IChatProvider {
         { role: 'system', content: request.system },
         ...request.messages.map(message => ({ role: message.role, content: message.content }))
       ],
-      temperature: request.temperature,
-      reasoning_effort: request.reasoningEffort,
+      ...(this.endpoint.supportsTemperature && { temperature: request.temperature }),
+      ...(this.endpoint.supportsReasoningEffort && { reasoning_effort: request.reasoningEffort }),
       ...tokenLimit,
       ...(request.responseFormat && {
         response_format: {

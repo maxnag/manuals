@@ -8,7 +8,7 @@ import { DEFAULT_WORKSPACE_ID } from '../src/constants';
 import { DatabaseService } from '../src/modules/database/services/database.service';
 import { IDocumentReplacement, IStoredChunk } from '../src/modules/ingestion/interfaces/document-storage.interface';
 import { DocumentRepository } from '../src/modules/ingestion/repositories/document.repository';
-import { EmbeddingModelRepository } from '../src/modules/ingestion/repositories/embedding-model.repository';
+import { ModelRepository } from '../src/modules/providers/repositories/model.repository';
 import { IVectorSearchQuery } from '../src/modules/search/interfaces/search.interface';
 import { SearchRepository } from '../src/modules/search/repositories/search.repository';
 
@@ -75,7 +75,7 @@ describe('SearchRepository (e2e, rag_test)', () => {
       providers: [
         DatabaseService,
         DocumentRepository,
-        EmbeddingModelRepository,
+        ModelRepository,
         SearchRepository,
         { provide: ConfigService, useValue: configService }
       ]
@@ -95,9 +95,10 @@ describe('SearchRepository (e2e, rag_test)', () => {
       await databaseService.query(`DROP INDEX ${indexname}`);
     }
 
-    await databaseService.query('TRUNCATE documents, embedding_models RESTART IDENTITY CASCADE');
+    await databaseService.query('TRUNCATE documents RESTART IDENTITY CASCADE');
+    await databaseService.query('DELETE FROM models WHERE NOT (selectable OR is_default)');
     await databaseService.query('INSERT INTO workspaces (id) VALUES ($1) ON CONFLICT (id) DO NOTHING', [OTHER_WORKSPACE_ID]);
-    modelId = await moduleFixture.get(EmbeddingModelRepository).ensureModel('test', 'tiny', 3);
+    modelId = await moduleFixture.get(ModelRepository).ensureEmbeddingModel('ollama', 'tiny', 3);
   });
 
   afterAll(async () => {
@@ -106,8 +107,8 @@ describe('SearchRepository (e2e, rag_test)', () => {
 
   describe('findEmbeddingModelId()', () => {
     it('finds a registered model and returns null for an unknown one', async () => {
-      await expect(searchRepository.findEmbeddingModelId('test', 'tiny', 3)).resolves.toBe(modelId);
-      await expect(searchRepository.findEmbeddingModelId('test', 'tiny', 4)).resolves.toBeNull();
+      await expect(moduleFixture.get(ModelRepository).findEmbeddingModelId('ollama', 'tiny', 3)).resolves.toBe(modelId);
+      await expect(moduleFixture.get(ModelRepository).findEmbeddingModelId('ollama', 'tiny', 4)).resolves.toBeNull();
     });
   });
 
@@ -215,7 +216,7 @@ describe('SearchRepository (e2e, rag_test)', () => {
 
     it('searches only the vectors of the requested model', async () => {
       await store({});
-      const otherModelId = await moduleFixture.get(EmbeddingModelRepository).ensureModel('test', 'other', 3);
+      const otherModelId = await moduleFixture.get(ModelRepository).ensureEmbeddingModel('ollama', 'other', 3);
 
       await expect(searchRepository.findNearest(query({ modelId: otherModelId }))).resolves.toEqual([]);
     });

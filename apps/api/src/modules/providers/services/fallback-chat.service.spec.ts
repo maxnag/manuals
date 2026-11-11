@@ -4,8 +4,8 @@ import { Test, TestingModule } from '@nestjs/testing';
 
 import { APIErrorCodeEnum, ChatMessageRoleEnum, ReasoningEffortEnum } from '@manuals/shared';
 
-import { CHAT_PROVIDER_CHAIN } from '../../../constants';
 import { ChatProviderUnavailableError } from '../errors/chat-provider-unavailable.error';
+import { ProviderKeyRejectedError } from '../errors/provider-key-rejected.error';
 import { IChatProvider } from '../interfaces/chat-provider.interface';
 import { ILLMRequest, ILLMResult } from '../interfaces/l-l-m-call.interface';
 import { FallbackChatService } from './fallback-chat.service';
@@ -53,7 +53,7 @@ describe('FallbackChatService (unit)', () => {
     second = fakeProvider('anthropic');
 
     moduleFixture = await Test.createTestingModule({
-      providers: [FallbackChatService, { provide: CHAT_PROVIDER_CHAIN, useValue: [first, second] }]
+      providers: [FallbackChatService]
     }).compile();
 
     service = moduleFixture.get(FallbackChatService);
@@ -75,7 +75,7 @@ describe('FallbackChatService (unit)', () => {
       const firstSpy = jest.spyOn(first, 'generate').mockResolvedValue(resultOf('ollama'));
       const secondSpy = jest.spyOn(second, 'generate');
 
-      await expect(service.generate(request)).resolves.toMatchObject({ provider: 'ollama' });
+      await expect(service.generate([first, second], request)).resolves.toMatchObject({ provider: 'ollama' });
       expect(firstSpy).toHaveBeenCalledWith(request);
       expect(secondSpy).not.toHaveBeenCalled();
     });
@@ -85,7 +85,7 @@ describe('FallbackChatService (unit)', () => {
       jest.spyOn(second, 'generate').mockResolvedValue(resultOf('anthropic'));
       const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
 
-      await expect(service.generate(request)).resolves.toMatchObject({ provider: 'anthropic' });
+      await expect(service.generate([first, second], request)).resolves.toMatchObject({ provider: 'anthropic' });
       expect(warnSpy).toHaveBeenCalledWith(expect.objectContaining({ reason: 'ollama/ollama-model is unavailable: Connection error.' }));
     });
 
@@ -95,7 +95,17 @@ describe('FallbackChatService (unit)', () => {
       jest.spyOn(first, 'generate').mockRejectedValue(rejected);
       const secondSpy = jest.spyOn(second, 'generate');
 
-      await expect(service.generate(request)).rejects.toBe(rejected);
+      await expect(service.generate([first, second], request)).rejects.toBe(rejected);
+      expect(secondSpy).not.toHaveBeenCalled();
+    });
+
+    it('does not fall back when the provider refuses the key: the user has to fix it, not wait', async () => {
+      const rejection = new ProviderKeyRejectedError(APIErrorCodeEnum.PROVIDER_QUOTA_EXCEEDED, 'ollama', 'ollama-model', 429);
+      const secondSpy = jest.spyOn(second, 'generate');
+
+      jest.spyOn(first, 'generate').mockRejectedValue(rejection);
+
+      await expect(service.generate([first, second], request)).rejects.toBe(rejection);
       expect(secondSpy).not.toHaveBeenCalled();
     });
 
@@ -105,7 +115,7 @@ describe('FallbackChatService (unit)', () => {
 
       jest.spyOn(second, 'generate').mockRejectedValue(lastFailure);
 
-      const error = await service.generate(request).catch((thrown: unknown) => thrown);
+      const error = await service.generate([first, second], request).catch((thrown: unknown) => thrown);
 
       expect(error).toBeInstanceOf(ServiceUnavailableException);
       expect((error as ServiceUnavailableException).getResponse()).toMatchObject({

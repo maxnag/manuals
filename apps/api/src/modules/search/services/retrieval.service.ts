@@ -1,10 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 
 import { GuardrailCodeEnum } from '@manuals/shared';
 
 import { extractErrorCodes } from '../../../helpers/error-code.helper';
-import { EnvType } from '../../config/helpers/env.helper';
 import { IQueryAnalysisRequest } from '../interfaces/query.interface';
 import { IRetrieval } from '../interfaces/retrieval.interface';
 import { IRankedChunk } from '../interfaces/search.interface';
@@ -20,12 +18,10 @@ export class RetrievalService {
   /**
    * @param {QueryAnalyzerService} queryAnalyzerService
    * @param {SearchService} searchService
-   * @param {ConfigService<EnvType, true>} configService
    */
   constructor(
     private readonly queryAnalyzerService: QueryAnalyzerService,
-    private readonly searchService: SearchService,
-    private readonly configService: ConfigService<EnvType, true>
+    private readonly searchService: SearchService
   ) {}
 
   /**
@@ -43,9 +39,10 @@ export class RetrievalService {
       workspaceId: request.workspaceId,
       queries: analyzed.queries,
       category: request.category,
-      preferredLanguage: analyzed.language ?? undefined
+      preferredLanguage: analyzed.language ?? undefined,
+      providers: request.providers
     });
-    const guardrail = this.checkGuardrails(analyzed.question, chunks, maxScore);
+    const guardrail = this.checkGuardrails(analyzed.question, chunks, maxScore, request.providers.scoreThreshold);
 
     return { analyzed, chunks, maxScore, ...(guardrail === undefined ? {} : { guardrail }) };
   }
@@ -57,11 +54,17 @@ export class RetrievalService {
    * @param {string} question
    * @param {IRankedChunk[]} chunks
    * @param {number | null} maxScore
+   * @param {number} scoreThreshold Threshold of the embedding model of the workspace
    *
    * @returns {GuardrailCodeEnum | undefined}
    */
-  private checkGuardrails(question: string, chunks: readonly IRankedChunk[], maxScore: number | null): GuardrailCodeEnum | undefined {
-    if (maxScore === null || maxScore < this.configService.get('SCORE_THRESHOLD', { infer: true })) {
+  private checkGuardrails(
+    question: string,
+    chunks: readonly IRankedChunk[],
+    maxScore: number | null,
+    scoreThreshold: number
+  ): GuardrailCodeEnum | undefined {
+    if (maxScore === null || maxScore < scoreThreshold) {
       return GuardrailCodeEnum.LOW_SCORE;
     }
 

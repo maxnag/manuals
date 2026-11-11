@@ -1,5 +1,8 @@
-import OpenAI from 'openai';
+import OpenAI, { APIError } from 'openai';
 
+import { APIErrorCodeEnum } from '@manuals/shared';
+
+import { ProviderKeyRejectedError } from '../errors/provider-key-rejected.error';
 import { IEmbeddingEndpoint } from '../interfaces/embedding-endpoint.interface';
 import { OpenAICompatibleEmbeddingProvider } from './open-a-i-compatible-embedding.provider';
 
@@ -87,6 +90,26 @@ describe('OpenAICompatibleEmbeddingProvider (unit)', () => {
       createSpy.mockRejectedValue(new Error('connect ECONNREFUSED 127.0.0.1:11434'));
 
       await expect(provider.embedDocuments(['text'])).rejects.toThrow('ECONNREFUSED');
+    });
+
+    it.each([
+      [APIErrorCodeEnum.PROVIDER_KEY_INVALID, APIError.generate(401, { error: 'unauthorized' }, 'unauthorized', new Headers())],
+      [
+        APIErrorCodeEnum.PROVIDER_QUOTA_EXCEEDED,
+        APIError.generate(429, { error: { code: 'insufficient_quota', message: 'quota' } }, 'quota', new Headers())
+      ]
+    ])('reports %s when the provider refuses the key', async (code, error) => {
+      createSpy.mockRejectedValue(error);
+
+      await expect(provider.embedDocuments(['text'])).rejects.toMatchObject({ name: ProviderKeyRejectedError.name, code });
+    });
+
+    it('passes a rate limit through: the SDK has already retried it', async () => {
+      const error = APIError.generate(429, { error: { code: 'rate_limit_exceeded', message: 'slow down' } }, 'slow down', new Headers());
+
+      createSpy.mockRejectedValue(error);
+
+      await expect(provider.embedDocuments(['text'])).rejects.toBe(error);
     });
   });
 

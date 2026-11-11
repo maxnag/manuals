@@ -1,0 +1,216 @@
+import { createMock } from '@golevelup/ts-jest';
+import { getQueueToken } from '@nestjs/bullmq';
+import { BadRequestException, ConflictException, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { Test, TestingModule } from '@nestjs/testing';
+import { Queue } from 'bullmq';
+
+import { DocumentStatusEnum, IDocument } from '@manuals/shared';
+
+import { FILE_STORAGE, INGESTION_QUEUE } from '../../../constants';
+import { DocumentRepository } from '../../ingestion/repositories/document.repository';
+import { IWorkspaceProviders } from '../../providers/interfaces/workspace-providers.interface';
+import { WorkspaceProvidersService } from '../../providers/services/workspace-providers.service';
+import type { IFileStorage } from '../../storage/interfaces/file-storage.interface';
+import { DocumentsService } from './documents.service';
+
+const WORKSPACE_ID = '7b1f0c1e-3c55-4c43-9c43-2d5a8f1e9a10';
+const PDF = Buffer.from('%PDF-1.4\n% test\n');
+
+/**
+ * Document of the workspace
+ */
+const documentOf = (id: string, status: DocumentStatusEnum, languages: string[] = ['en']): IDocument => ({
+  id,
+  source_file: `${id}.pdf`,
+  title: null,
+  category: 'oven',
+  languages,
+  status,
+  error: null,
+  page_count: 1,
+  chunk_count: 1,
+  created_at: '2026-11-11T10:00:00.000Z',
+  updated_at: '2026-11-11T10:00:00.000Z'
+});
+
+/**
+ * Uploaded file as Multer passes it
+ */
+const fileOf = (buffer: Buffer, originalname = 'oven.pdf'): Express.Multer.File =>
+  createMock<Express.Multer.File>({ buffer, originalname, size: buffer.length });
+
+describe('DocumentsService (unit)', () => {
+  let moduleFixture: TestingModule;
+  let service: DocumentsService;
+  let workspaceProvidersService: WorkspaceProvidersService;
+  let documentRepository: DocumentRepository;
+  let fileStorage: IFileStorage;
+  let ingestionQueue: Queue;
+
+  beforeEach(async () => {
+    moduleFixture = await Test.createTestingModule({
+      providers: [
+        DocumentsService,
+        {
+          provide: WorkspaceProvidersService,
+          useValue: createMock<WorkspaceProvidersService>({ forWorkspace: () => Promise.resolve(createMock<IWorkspaceProviders>()) })
+        },
+        { provide: DocumentRepository, useValue: createMock<DocumentRepository>() },
+        { provide: FILE_STORAGE, useValue: createMock<IFileStorage>() },
+        { provide: getQueueToken(INGESTION_QUEUE), useValue: createMock<Queue>() }
+      ]
+    }).compile();
+
+    service = moduleFixture.get(DocumentsService);
+    workspaceProvidersService = moduleFixture.get(WorkspaceProvidersService);
+    documentRepository = moduleFixture.get(DocumentRepository);
+    fileStorage = moduleFixture.get(FILE_STORAGE);
+    ingestionQueue = moduleFixture.get(getQueueToken(INGESTION_QUEUE));
+    jest.spyOn(documentRepository, 'findByHash').mockResolvedValue(null);
+    jest.spyOn(documentRepository, 'createPending').mockResolvedValue(documentOf('doc-1', DocumentStatusEnum.PENDING));
+    jest.spyOn(Logger.prototype, 'log').mockImplementation();
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    jest.spyOn(Logger.prototype, 'error').mockImplementation();
+  });
+
+  afterEach(async () => {
+    jest.restoreAllMocks();
+    await moduleFixture.close();
+  });
+
+  it('should be defined', () => {
+    expect(service).toBeDefined();
+  });
+
+  describe('upload()', () => {
+    it('stores the file and queues it, the document id being the job id', async () => {
+      const putSpy = jest.spyOn(fileStorage, 'put');
+      const addSpy = jest.spyOn(ingestionQueue, 'add');
+
+      await expect(service.upload(WORKSPACE_ID, fileOf(PDF), { category: 'oven', languages: 'en,uk' })).resolves.toMatchObject({
+        id: 'doc-1'
+      });
+      expect(putSpy).toHaveBeenCalledWith(`${WORKSPACE_ID}/doc-1.pdf`, PDF);
+      expect(addSpy).toHaveBeenCalledWith(
+        'ingest',
+        { workspaceId: WORKSPACE_ID, documentId: 'doc-1', languages: ['en', 'uk'] },
+        expect.objectContaining({ jobId: 'doc-1' })
+      );
+    });
+
+    it('refuses a workspace without an API key with 409 before anything is stored or queued', async () => {
+      const createSpy = jest.spyOn(documentRepository, 'createPending');
+      const putSpy = jest.spyOn(fileStorage, 'put');
+      const addSpy = jest.spyOn(ingestionQueue, 'add');
+
+      jest.spyOn(workspaceProvidersService, 'forWorkspace').mockRejectedValue(new ConflictException());
+
+      await expect(service.upload(WORKSPACE_ID, fileOf(PDF), { category: 'oven' })).rejects.toBeInstanceOf(ConflictException);
+      expect(createSpy).not.toHaveBeenCalled();
+      expect(putSpy).not.toHaveBeenCalled();
+      expect(addSpy).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['no file', undefined],
+      ['a file that is not a PDF', fileOf(Buffer.from('PK\u0003\u0004 zip'))]
+    ])('refuses %s with 400', async (_case, file) => {
+      await expect(service.upload(WORKSPACE_ID, file, { category: 'oven' })).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('returns the document the workspace already has for the same file', async () => {
+      const existing = documentOf('doc-0', DocumentStatusEnum.READY);
+      const createSpy = jest.spyOn(documentRepository, 'createPending');
+
+      jest.spyOn(documentRepository, 'findByHash').mockResolvedValue(existing);
+
+      await expect(service.upload(WORKSPACE_ID, fileOf(PDF), { category: 'oven' })).resolves.toBe(existing);
+      expect(createSpy).not.toHaveBeenCalled();
+    });
+
+    it('marks the document failed and answers 503 when the file cannot be stored', async () => {
+      const statusSpy = jest.spyOn(documentRepository, 'updateStatus');
+
+      jest.spyOn(fileStorage, 'put').mockRejectedValue(new Error('disk full'));
+
+      await expect(service.upload(WORKSPACE_ID, fileOf(PDF), { category: 'oven' })).rejects.toBeInstanceOf(ServiceUnavailableException);
+      expect(statusSpy).toHaveBeenCalledWith(WORKSPACE_ID, 'doc-1', DocumentStatusEnum.FAILED, expect.any(String));
+    });
+  });
+
+  describe('reindex()', () => {
+    it('queues the ready and failed documents again with their languages and skips those in progress', async () => {
+      const statusSpy = jest.spyOn(documentRepository, 'updateStatus');
+      const addSpy = jest.spyOn(ingestionQueue, 'add');
+
+      jest
+        .spyOn(documentRepository, 'findAll')
+        .mockResolvedValue([
+          documentOf('ready', DocumentStatusEnum.READY, ['uk', 'en']),
+          documentOf('failed', DocumentStatusEnum.FAILED, []),
+          documentOf('pending', DocumentStatusEnum.PENDING),
+          documentOf('processing', DocumentStatusEnum.PROCESSING)
+        ]);
+
+      await expect(service.reindex(WORKSPACE_ID)).resolves.toBe(2);
+      expect(statusSpy.mock.calls).toEqual([
+        [WORKSPACE_ID, 'ready', DocumentStatusEnum.PENDING],
+        [WORKSPACE_ID, 'failed', DocumentStatusEnum.PENDING]
+      ]);
+      expect(addSpy).toHaveBeenNthCalledWith(
+        1,
+        'ingest',
+        { workspaceId: WORKSPACE_ID, documentId: 'ready', languages: ['uk', 'en'] },
+        expect.objectContaining({ jobId: 'ready' })
+      );
+      expect(addSpy).toHaveBeenNthCalledWith(
+        2,
+        'ingest',
+        { workspaceId: WORKSPACE_ID, documentId: 'failed', languages: undefined },
+        expect.objectContaining({ jobId: 'failed' })
+      );
+    });
+
+    it('does nothing for a workspace without documents', async () => {
+      const addSpy = jest.spyOn(ingestionQueue, 'add');
+
+      jest.spyOn(documentRepository, 'findAll').mockResolvedValue([]);
+
+      await expect(service.reindex(WORKSPACE_ID)).resolves.toBe(0);
+      expect(addSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('findOne()', () => {
+    it('returns a document of the workspace and answers 404 for any other', async () => {
+      const document = documentOf('doc-1', DocumentStatusEnum.READY);
+      const findSpy = jest.spyOn(documentRepository, 'findById').mockResolvedValueOnce(document).mockResolvedValueOnce(null);
+
+      await expect(service.findOne(WORKSPACE_ID, 'doc-1')).resolves.toBe(document);
+      await expect(service.findOne(WORKSPACE_ID, 'doc-2')).rejects.toBeInstanceOf(NotFoundException);
+      expect(findSpy).toHaveBeenCalledWith(WORKSPACE_ID, 'doc-1');
+    });
+  });
+
+  describe('delete()', () => {
+    it('removes the queued job of a pending document, then the document and its file', async () => {
+      const removeSpy = jest.spyOn(ingestionQueue, 'remove');
+      const deleteSpy = jest.spyOn(documentRepository, 'delete');
+      const fileSpy = jest.spyOn(fileStorage, 'delete');
+
+      jest.spyOn(documentRepository, 'findById').mockResolvedValue(documentOf('doc-1', DocumentStatusEnum.PENDING));
+
+      await service.delete(WORKSPACE_ID, 'doc-1');
+
+      expect(removeSpy).toHaveBeenCalledWith('doc-1');
+      expect(deleteSpy).toHaveBeenCalledWith(WORKSPACE_ID, 'doc-1');
+      expect(fileSpy).toHaveBeenCalledWith(`${WORKSPACE_ID}/doc-1.pdf`);
+    });
+
+    it('refuses a document being processed with 409', async () => {
+      jest.spyOn(documentRepository, 'findById').mockResolvedValue(documentOf('doc-1', DocumentStatusEnum.PROCESSING));
+
+      await expect(service.delete(WORKSPACE_ID, 'doc-1')).rejects.toBeInstanceOf(ConflictException);
+    });
+  });
+});

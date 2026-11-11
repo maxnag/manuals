@@ -1,14 +1,13 @@
-import { HttpStatus, Inject, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import { HttpStatus, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 
 import { APIErrorCodeEnum } from '@manuals/shared';
 
-import { CHAT_PROVIDER_CHAIN } from '../../../constants';
 import { ChatProviderUnavailableError } from '../errors/chat-provider-unavailable.error';
 import { IChatProvider } from '../interfaces/chat-provider.interface';
 import { ILLMRequest, ILLMResult } from '../interfaces/l-l-m-call.interface';
 
 /**
- * Generates with the first available provider of CHAT_PROVIDERS. Switches only when a provider is unavailable
+ * Generates with the first available provider of a chain. Switches only when a provider is unavailable
  * (network, timeout, 408 / 409 / 429, 5xx); a rejected request or a bad answer is not retried elsewhere
  */
 @Injectable()
@@ -21,13 +20,9 @@ export class FallbackChatService {
   private readonly logger = new Logger(FallbackChatService.name);
 
   /**
-   * @param {IChatProvider[]} providers
-   */
-  constructor(@Inject(CHAT_PROVIDER_CHAIN) private readonly providers: readonly IChatProvider[]) {}
-
-  /**
    * Tries the providers in order
    *
+   * @param {IChatProvider[]} providers Chain of the workspace
    * @param {ILLMRequest} request
    *
    * @throws {ServiceUnavailableException} If every provider is unavailable
@@ -35,10 +30,10 @@ export class FallbackChatService {
    *
    * @returns {Promise<ILLMResult>}
    */
-  async generate(request: ILLMRequest): Promise<ILLMResult> {
+  async generate(providers: readonly IChatProvider[], request: ILLMRequest): Promise<ILLMResult> {
     let lastFailure: ChatProviderUnavailableError | undefined;
 
-    for (const provider of this.providers) {
+    for (const provider of providers) {
       try {
         const result = await provider.generate(request);
 

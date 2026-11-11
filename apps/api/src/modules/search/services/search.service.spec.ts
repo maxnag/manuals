@@ -5,8 +5,10 @@ import { Test, TestingModule } from '@nestjs/testing';
 
 import { ChunkTypeEnum } from '@manuals/shared';
 
-import { EMBEDDING_PROVIDER, SEARCH_CANDIDATES_PER_QUERY } from '../../../constants';
+import { SEARCH_CANDIDATES_PER_QUERY } from '../../../constants';
 import { IEmbeddingProvider } from '../../providers/interfaces/embedding-provider.interface';
+import { IWorkspaceProviders } from '../../providers/interfaces/workspace-providers.interface';
+import { ModelRepository } from '../../providers/repositories/model.repository';
 import { ICandidateChunk } from '../interfaces/search.interface';
 import { SearchRepository } from '../repositories/search.repository';
 import { SearchService } from './search.service';
@@ -36,7 +38,9 @@ describe('SearchService (unit)', () => {
   let moduleFixture: TestingModule;
   let service: SearchService;
   let searchRepository: SearchRepository;
+  let modelRepository: ModelRepository;
   let embeddingProvider: IEmbeddingProvider;
+  let providers: IWorkspaceProviders;
 
   beforeEach(async () => {
     const configService = createMock<ConfigService>();
@@ -46,29 +50,27 @@ describe('SearchService (unit)', () => {
         return 2;
       }
 
-      if (key === 'DUPLICATE_SIMILARITY') {
-        return 0.86;
-      }
-
       return undefined;
     });
 
     embeddingProvider = createMock<IEmbeddingProvider>({ provider: 'ollama', model: 'qwen3-embedding:8b', dims: 2 });
+    providers = createMock<IWorkspaceProviders>({ embedding: embeddingProvider, duplicateSimilarity: 0.86 });
 
     moduleFixture = await Test.createTestingModule({
       providers: [
         SearchService,
         { provide: SearchRepository, useValue: createMock<SearchRepository>() },
-        { provide: EMBEDDING_PROVIDER, useValue: embeddingProvider },
+        { provide: ModelRepository, useValue: createMock<ModelRepository>() },
         { provide: ConfigService, useValue: configService }
       ]
     }).compile();
 
     service = moduleFixture.get(SearchService);
     searchRepository = moduleFixture.get(SearchRepository);
+    modelRepository = moduleFixture.get(ModelRepository);
     jest.spyOn(Logger.prototype, 'debug').mockImplementation();
     jest.spyOn(Logger.prototype, 'warn').mockImplementation();
-    jest.spyOn(searchRepository, 'findEmbeddingModelId').mockResolvedValue(7);
+    jest.spyOn(modelRepository, 'findEmbeddingModelId').mockResolvedValue(7);
     jest.spyOn(embeddingProvider, 'embedQuery').mockImplementation(query => Promise.resolve(query.startsWith('ru') ? [1, 0] : [0, 1]));
   });
 
@@ -86,7 +88,12 @@ describe('SearchService (unit)', () => {
       const findSpy = jest.spyOn(searchRepository, 'findNearest').mockResolvedValue([]);
       const embedSpy = jest.spyOn(embeddingProvider, 'embedQuery');
 
-      await service.search({ workspaceId: WORKSPACE_ID, queries: ['ru question', ' ru question ', 'en question'], category: 'microwave' });
+      await service.search({
+        workspaceId: WORKSPACE_ID,
+        providers,
+        queries: ['ru question', ' ru question ', 'en question'],
+        category: 'microwave'
+      });
 
       expect(embedSpy.mock.calls.map(([query]) => query)).toEqual(['ru question', 'en question']);
       expect(findSpy).toHaveBeenCalledTimes(2);
@@ -108,7 +115,7 @@ describe('SearchService (unit)', () => {
 
       jest.spyOn(searchRepository, 'findNearest').mockResolvedValueOnce([en, ru, other, last]).mockResolvedValueOnce([ru, en, other]);
 
-      const result = await service.search({ workspaceId: WORKSPACE_ID, queries: ['ru q', 'en q'], preferredLanguage: 'ru' });
+      const result = await service.search({ workspaceId: WORKSPACE_ID, providers, queries: ['ru q', 'en q'], preferredLanguage: 'ru' });
 
       expect(result.chunks.map(chunk => [chunk.id, chunk.duplicateIds])).toEqual([
         ['ru', ['en']],
@@ -124,7 +131,7 @@ describe('SearchService (unit)', () => {
 
       jest.spyOn(searchRepository, 'findNearest').mockResolvedValue([microwave, oven, washer]);
 
-      const result = await service.search({ workspaceId: WORKSPACE_ID, queries: ['Показывает Е-5, что делать?'], topK: 3 });
+      const result = await service.search({ workspaceId: WORKSPACE_ID, providers, queries: ['Показывает Е-5, что делать?'], topK: 3 });
 
       expect(result.chunks.map(chunk => chunk.id)).toEqual(['oven', 'washer', 'microwave']);
       expect(result.maxScore).toBeCloseTo(0.61);
@@ -135,17 +142,17 @@ describe('SearchService (unit)', () => {
         .spyOn(searchRepository, 'findNearest')
         .mockResolvedValue([candidate('a', 'en', [1, 0], 0.9), candidate('b', 'en', [0, 1], 0.8), candidate('c', 'en', [-1, 0], 0.7)]);
 
-      const result = await service.search({ workspaceId: WORKSPACE_ID, queries: ['q'], topK: 3 });
+      const result = await service.search({ workspaceId: WORKSPACE_ID, providers, queries: ['q'], topK: 3 });
 
       expect(result.chunks).toHaveLength(3);
     });
 
     it('returns an empty result without embedding when no document has vectors of the active model', async () => {
-      jest.spyOn(searchRepository, 'findEmbeddingModelId').mockResolvedValue(null);
+      jest.spyOn(modelRepository, 'findEmbeddingModelId').mockResolvedValue(null);
       const embedSpy = jest.spyOn(embeddingProvider, 'embedQuery');
       const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
 
-      await expect(service.search({ workspaceId: WORKSPACE_ID, queries: ['q'] })).resolves.toEqual({
+      await expect(service.search({ workspaceId: WORKSPACE_ID, providers, queries: ['q'] })).resolves.toEqual({
         chunks: [],
         maxScore: null,
         candidateCount: 0
@@ -157,7 +164,7 @@ describe('SearchService (unit)', () => {
     it('reports no max score when nothing is found', async () => {
       jest.spyOn(searchRepository, 'findNearest').mockResolvedValue([]);
 
-      await expect(service.search({ workspaceId: WORKSPACE_ID, queries: ['q'] })).resolves.toEqual({
+      await expect(service.search({ workspaceId: WORKSPACE_ID, providers, queries: ['q'] })).resolves.toEqual({
         chunks: [],
         maxScore: null,
         candidateCount: 0
@@ -165,7 +172,7 @@ describe('SearchService (unit)', () => {
     });
 
     it('rejects a request without a non-empty query', async () => {
-      await expect(service.search({ workspaceId: WORKSPACE_ID, queries: ['  ', ''] })).rejects.toThrow(
+      await expect(service.search({ workspaceId: WORKSPACE_ID, providers, queries: ['  ', ''] })).rejects.toThrow(
         'At least one non-empty query is required'
       );
     });

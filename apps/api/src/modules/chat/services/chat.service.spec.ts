@@ -6,12 +6,16 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { ChunkTypeEnum, GuardrailCodeEnum } from '@manuals/shared';
 
 import { ILLMResult } from '../../providers/interfaces/l-l-m-call.interface';
+import { IWorkspaceProviders } from '../../providers/interfaces/workspace-providers.interface';
 import { FallbackChatService } from '../../providers/services/fallback-chat.service';
+import { WorkspaceProvidersService } from '../../providers/services/workspace-providers.service';
 import { IRankedChunk } from '../../search/interfaces/search.interface';
 import { RetrievalService } from '../../search/services/retrieval.service';
 import { ChatService } from './chat.service';
 
 const WORKSPACE_ID = '00000000-0000-0000-0000-000000000001';
+
+const PROVIDERS = createMock<IWorkspaceProviders>({ chat: [] });
 
 const OVEN: IRankedChunk = {
   id: '11',
@@ -70,6 +74,10 @@ describe('ChatService (unit)', () => {
         ChatService,
         { provide: RetrievalService, useValue: createMock<RetrievalService>() },
         { provide: FallbackChatService, useValue: createMock<FallbackChatService>() },
+        {
+          provide: WorkspaceProvidersService,
+          useValue: createMock<WorkspaceProvidersService>({ forWorkspace: () => Promise.resolve(PROVIDERS) })
+        },
         { provide: ConfigService, useValue: createMock<ConfigService>() }
       ]
     }).compile();

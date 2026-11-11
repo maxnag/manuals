@@ -6,6 +6,7 @@ const minimalEnv = {
   DATABASE_URL: 'postgres://rag:rag@localhost:5432/rag',
   REDIS_URL: 'redis://localhost:6579',
   AUTH_JWT_SECRET: 'a-test-secret-of-at-least-thirty-two-chars',
+  PROVIDER_ENV_FALLBACK: 'true',
   EMBEDDING_PROVIDER: 'ollama',
   EMBEDDING_MODEL: 'qwen3-embedding:8b',
   EMBEDDING_DIMS: '1024',
@@ -62,5 +63,36 @@ describe('validateEnv (unit)', () => {
   it('rejects unknown and duplicated providers', () => {
     expect(() => validateEnv({ ...minimalEnv, CHAT_PROVIDERS: 'ollama,foo' })).toThrow();
     expect(() => validateEnv({ ...minimalEnv, CHAT_PROVIDERS: 'ollama,ollama' })).toThrow(/must not repeat/);
+  });
+
+  describe('user API keys', () => {
+    const v1 = Buffer.alloc(32, 1).toString('base64');
+    const v2 = Buffer.alloc(32, 2).toString('base64');
+
+    it('keeps the server fallback off unless it is switched on', () => {
+      const { PROVIDER_ENV_FALLBACK: _fallback, ...withoutFallback } = minimalEnv;
+
+      expect(validateEnv({ ...withoutFallback, PROVIDER_KEY_ENCRYPTION_KEYS: `1:${v1}` }).PROVIDER_ENV_FALLBACK).toBe(false);
+    });
+
+    it('requires the master keys when the server fallback is off', () => {
+      expect(() => validateEnv({ ...minimalEnv, PROVIDER_ENV_FALLBACK: 'false' })).toThrow(/PROVIDER_KEY_ENCRYPTION_KEYS/);
+    });
+
+    it('parses versioned master keys into a map', () => {
+      const keys = validateEnv({ ...minimalEnv, PROVIDER_KEY_ENCRYPTION_KEYS: ` 1:${v1} , 2:${v2} ` }).PROVIDER_KEY_ENCRYPTION_KEYS;
+
+      expect([...(keys?.keys() ?? [])]).toEqual([1, 2]);
+      expect(keys?.get(2)?.equals(Buffer.alloc(32, 2))).toBe(true);
+    });
+
+    it.each([
+      ['a key of another length', `1:${Buffer.alloc(16).toString('base64')}`, /must be 32 bytes/],
+      ['a repeated version', `1:${v1},1:${v2}`, /not a new positive version/],
+      ['no version', v1, /not a new positive version/],
+      ['version 0', `0:${v1}`, /not a new positive version/]
+    ])('refuses %s', (_case, value, message) => {
+      expect(() => validateEnv({ ...minimalEnv, PROVIDER_KEY_ENCRYPTION_KEYS: value })).toThrow(message);
+    });
   });
 });

@@ -1,3 +1,5 @@
+import { IWorkspaceProviders } from '../../providers/interfaces/workspace-providers.interface';
+
 /**
  * Question to analyse before the search
  */
@@ -22,6 +24,13 @@ export interface IQueryAnalysisRequest {
    * @var {string}
    */
   readonly category?: string;
+
+  /**
+   * Providers of the workspace, resolved once by the entry point
+   *
+   * @var {IWorkspaceProviders}
+   */
+  readonly providers: IWorkspaceProviders;
 }
 
 /**

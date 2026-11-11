@@ -60,9 +60,10 @@ export const INGESTION_JOB_ATTEMPTS = 3;
 export const INGESTION_JOB_BACKOFF_MS = 5_000;
 
 /**
- * DI token of the active IEmbeddingProvider
+ * DI token of the IEmbeddingProvider of the server environment. Only WorkspaceProvidersService injects it:
+ * every other service gets the providers of its workspace, which may be the user's own key
  */
-export const EMBEDDING_PROVIDER = 'EMBEDDING_PROVIDER';
+export const SERVER_EMBEDDING_PROVIDER = 'SERVER_EMBEDDING_PROVIDER';
 
 /**
  * pgvector HNSW indexes the `vector` type only up to this many dimensions
@@ -116,6 +117,59 @@ export const PROVIDER_TRANSIENT_HTTP_STATUSES: ReadonlySet<number> = new Set([40
 export const PROVIDER_SERVER_ERROR_MIN_STATUS = 500;
 
 /**
+ * HTTP statuses that mean the API key itself is refused: unauthenticated, or no access to the model
+ */
+export const PROVIDER_KEY_REJECTED_STATUSES: ReadonlySet<number> = new Set([401, 403]);
+
+/**
+ * Error code OpenAI-compatible APIs send with 429 when the account has no money left — unlike a rate limit,
+ * waiting does not help
+ */
+export const PROVIDER_QUOTA_ERROR_CODE = 'insufficient_quota';
+
+/**
+ * Cipher of the API keys users store: authenticated encryption, so a changed ciphertext or a copy bound to another row
+ * fails to decrypt instead of yielding garbage
+ */
+export const PROVIDER_KEY_CIPHER = 'aes-256-gcm';
+
+/**
+ * Length of the master key of PROVIDER_KEY_CIPHER: AES-256
+ */
+export const PROVIDER_KEY_MASTER_KEY_BYTES = 32;
+
+/**
+ * Nonce length of AES-GCM recommended by NIST SP 800-38D; a new random one on every encryption
+ */
+export const PROVIDER_KEY_IV_BYTES = 12;
+
+/**
+ * Full-length authentication tag of AES-GCM
+ */
+export const PROVIDER_KEY_TAG_BYTES = 16;
+
+/**
+ * Characters of the start of an API key shown in its hint: the provider prefix ("sk-"), never enough to guess the key
+ */
+export const SETTINGS_KEY_HINT_PREFIX_LENGTH = 3;
+
+/**
+ * Characters of the end of an API key shown in its hint, as payment cards show the last digits
+ */
+export const SETTINGS_KEY_HINT_SUFFIX_LENGTH = 4;
+
+/**
+ * Text embedded to check an API key before it is stored: one token, so the check costs nothing
+ */
+export const PROVIDER_KEY_PROBE_TEXT = 'ping';
+
+/**
+ * Workspaces whose decrypted providers are kept in memory; the least recently stored one is dropped first.
+ * Saves a decryption and new SDK clients on every request
+ */
+export const PROVIDER_WORKSPACE_CACHE_SIZE = 500;
+
+/**
  * Retries of the SDK on 408 / 409 / 429 / 5xx and network errors, with exponential backoff
  */
 export const EMBEDDING_MAX_RETRIES = 3;
@@ -126,9 +180,9 @@ export const EMBEDDING_MAX_RETRIES = 3;
 export const EMBEDDING_REQUEST_TIMEOUT_MS = 120_000;
 
 /**
- * DI token of the ordered fallback chain of IChatProvider
+ * DI token of the ordered fallback chain of IChatProvider of the server environment; injected only by WorkspaceProvidersService
  */
-export const CHAT_PROVIDER_CHAIN = 'CHAT_PROVIDER_CHAIN';
+export const SERVER_CHAT_PROVIDER_CHAIN = 'SERVER_CHAT_PROVIDER_CHAIN';
 
 /**
  * Retries of the SDK inside one chat provider before falling back to the next one. Low on purpose: the next provider
