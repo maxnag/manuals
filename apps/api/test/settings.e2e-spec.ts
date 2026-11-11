@@ -39,8 +39,6 @@ const config: Record<string, unknown> = {
   AUTH_SESSION_TTL_DAYS: 1,
   PROVIDER_ENV_FALLBACK: false,
   PROVIDER_KEY_ENCRYPTION_KEYS: new Map([[1, randomBytes(32)]]),
-  SCORE_THRESHOLD: 0.55,
-  DUPLICATE_SIMILARITY: 0.86,
   EMBEDDING_BATCH_SIZE: 16
 };
 

@@ -209,6 +209,13 @@ export const SEARCH_RRF_K = 60;
 export const SEARCH_ITERATIVE_SCAN = 'relaxed_order';
 
 /**
+ * Translation similarity of an embedding model without its own (models.duplicate_similarity is NULL): chunks in
+ * different languages at least this similar are one passage, and only one of them stays in the top-k. Calibrated on
+ * qwen3-embedding:8b, whose translations score ≥ 0.86 while different sections of one manual stay below it
+ */
+export const SEARCH_DUPLICATE_SIMILARITY_DEFAULT = 0.86;
+
+/**
  * Detector scores of a short question this close to the best one count as a tie, broken in favour of a language the
  * workspace documents are written in. Measured on fixture questions: wrong guesses tie with the right language
  * (uk / bg 0.82 / 0.82, en / es 0.75 / 0.75), real differences are ≥ 0.04 (be / uk 0.84 / 0.79)

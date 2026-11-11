@@ -425,11 +425,11 @@ export interface IEvalConfig {
   readonly reasoningEffort: string;
 
   /**
-   * Similarity threshold
+   * Similarity threshold; null — the embedding model is not calibrated yet
    *
-   * @var {number}
+   * @var {number | null}
    */
-  readonly scoreThreshold: number;
+  readonly scoreThreshold: number | null;
 
   /**
    * Chunks passed to the model

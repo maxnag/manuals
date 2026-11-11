@@ -64,8 +64,9 @@ export class EvalService {
   }
 
   /**
-   * Evaluates one question. Retrieval runs on its own first, to see the top-k even when a guardrail answers without it;
-   * the chat repeats it, but the translation of the question is cached, so the repeat costs only the embedding
+   * Evaluates one question. Search runs on its own first, without the guardrails, to see the top-k even when a guardrail
+   * answers without it and to evaluate a model that is not calibrated yet; the chat repeats it, but the translation of
+   * the question is cached, so the repeat costs only the embedding
    *
    * @param {IEvalCase} evalCase
    * @param {IEvalOptions} options
@@ -77,7 +78,7 @@ export class EvalService {
   async evaluate(evalCase: IEvalCase, options: IEvalOptions): Promise<IEvalCaseResult> {
     const query = { workspaceId: options.workspaceId, question: evalCase.question, category: evalCase.category };
     const providers = await this.workspaceProvidersService.forWorkspace(options.workspaceId);
-    const { chunks, maxScore } = await this.retrievalService.retrieve({ ...query, providers });
+    const { chunks, maxScore } = await this.retrievalService.find({ ...query, providers });
     const retrieval = {
       id: evalCase.id,
       kind: evalCase.kind,

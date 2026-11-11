@@ -29,11 +29,37 @@ export class RetrievalService {
    *
    * @param {IQueryAnalysisRequest} request
    *
-   * @throws {Error} If the embedding provider or the database fails
+   * @throws {Error} If the embedding model has no calibrated threshold, or the embedding provider or the database fails
    *
    * @returns {Promise<IRetrieval>}
    */
   async retrieve(request: IQueryAnalysisRequest): Promise<IRetrieval> {
+    const { scoreThreshold, embedding } = request.providers;
+
+    if (scoreThreshold === null) {
+      throw new Error(
+        `Embedding model ${embedding.provider}/${embedding.model}@${embedding.dims} is not calibrated: ` +
+          'run pnpm eval -- --retrieval-only and set models.score_threshold'
+      );
+    }
+
+    const found = await this.find(request);
+    const guardrail = this.checkGuardrails(found.analyzed.question, found.chunks, found.maxScore, scoreThreshold);
+
+    return { ...found, ...(guardrail === undefined ? {} : { guardrail }) };
+  }
+
+  /**
+   * Finds the passages of a question without the guardrails: needs no threshold, so an embedding model can be
+   * evaluated before it is calibrated
+   *
+   * @param {IQueryAnalysisRequest} request
+   *
+   * @throws {Error} If the embedding provider or the database fails
+   *
+   * @returns {Promise<IRetrieval>}
+   */
+  async find(request: IQueryAnalysisRequest): Promise<IRetrieval> {
     const analyzed = await this.queryAnalyzerService.analyze(request);
     const { chunks, maxScore } = await this.searchService.search({
       workspaceId: request.workspaceId,
@@ -42,9 +68,8 @@ export class RetrievalService {
       preferredLanguage: analyzed.language ?? undefined,
       providers: request.providers
     });
-    const guardrail = this.checkGuardrails(analyzed.question, chunks, maxScore, request.providers.scoreThreshold);
 
-    return { analyzed, chunks, maxScore, ...(guardrail === undefined ? {} : { guardrail }) };
+    return { analyzed, chunks, maxScore };
   }
 
   /**

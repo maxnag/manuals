@@ -7,6 +7,7 @@ import {
   DEFAULT_WORKSPACE_ID,
   PROVIDER_KEY_PROBE_TEXT,
   PROVIDER_WORKSPACE_CACHE_SIZE,
+  SEARCH_DUPLICATE_SIMILARITY_DEFAULT,
   SERVER_CHAT_PROVIDER_CHAIN,
   SERVER_EMBEDDING_PROVIDER
 } from '../../../constants';
@@ -17,6 +18,7 @@ import { IChatProvider } from '../interfaces/chat-provider.interface';
 import type { IEmbeddingProvider } from '../interfaces/embedding-provider.interface';
 import { IKeyProvider, IWorkspaceProviderKey } from '../interfaces/provider-key.interface';
 import { IWorkspaceProviders } from '../interfaces/workspace-providers.interface';
+import { ModelRepository } from '../repositories/model.repository';
 import { ProviderKeyRepository } from '../repositories/provider-key.repository';
 import { OpenAICompatibleEmbeddingProvider } from './open-a-i-compatible-embedding.provider';
 import { ProviderKeyCipherService } from './provider-key-cipher.service';
@@ -61,15 +63,9 @@ export class WorkspaceProvidersService {
   private readonly cache = new Map<string, ICachedProviders>();
 
   /**
-   * Providers of the server environment
-   *
-   * @var {IWorkspaceProviders}
-   */
-  private readonly serverProviders: IWorkspaceProviders;
-
-  /**
    * @param {ProviderKeyCipherService} providerKeyCipherService
    * @param {ProviderKeyRepository} providerKeyRepository
+   * @param {ModelRepository} modelRepository
    * @param {IEmbeddingProvider} serverEmbeddingProvider
    * @param {IChatProvider[]} serverChatProviders
    * @param {ConfigService<EnvType, true>} configService
@@ -77,18 +73,11 @@ export class WorkspaceProvidersService {
   constructor(
     private readonly providerKeyCipherService: ProviderKeyCipherService,
     private readonly providerKeyRepository: ProviderKeyRepository,
+    private readonly modelRepository: ModelRepository,
     @Inject(SERVER_EMBEDDING_PROVIDER) private readonly serverEmbeddingProvider: IEmbeddingProvider,
     @Inject(SERVER_CHAT_PROVIDER_CHAIN) private readonly serverChatProviders: readonly IChatProvider[],
     private readonly configService: ConfigService<EnvType, true>
-  ) {
-    this.serverProviders = {
-      source: ProviderSourceEnum.SERVER,
-      embedding: this.serverEmbeddingProvider,
-      chat: this.serverChatProviders,
-      scoreThreshold: this.configService.get('SCORE_THRESHOLD', { infer: true }),
-      duplicateSimilarity: this.configService.get('DUPLICATE_SIMILARITY', { infer: true })
-    };
-  }
+  ) {}
 
   /**
    * Providers of a workspace. The key is read from the database on every call, so a changed or removed key takes
@@ -130,15 +119,16 @@ export class WorkspaceProvidersService {
   }
 
   /**
-   * Providers of the server for a workspace without a key
+   * Providers of the server for a workspace without a key. The calibration of the server embedding model is read
+   * from the catalog on every call, like the key of a workspace: a threshold set there applies without a restart
    *
    * @param {string} workspaceId
    *
    * @throws {ConflictException} If the server fallback is off and the workspace is not the one of the CLI tools
    *
-   * @returns {IWorkspaceProviders}
+   * @returns {Promise<IWorkspaceProviders>}
    */
-  private serverFor(workspaceId: string): IWorkspaceProviders {
+  private async serverFor(workspaceId: string): Promise<IWorkspaceProviders> {
     if (workspaceId !== DEFAULT_WORKSPACE_ID && !this.configService.get('PROVIDER_ENV_FALLBACK', { infer: true })) {
       throw new ConflictException({
         statusCode: HttpStatus.CONFLICT,
@@ -147,7 +137,16 @@ export class WorkspaceProvidersService {
       });
     }
 
-    return this.serverProviders;
+    const { provider, model, dims } = this.serverEmbeddingProvider;
+    const calibration = await this.modelRepository.findEmbeddingCalibration(provider, model, dims);
+
+    return {
+      source: ProviderSourceEnum.SERVER,
+      embedding: this.serverEmbeddingProvider,
+      chat: this.serverChatProviders,
+      scoreThreshold: calibration?.scoreThreshold ?? null,
+      duplicateSimilarity: calibration?.duplicateSimilarity ?? SEARCH_DUPLICATE_SIMILARITY_DEFAULT
+    };
   }
 
   /**
@@ -204,7 +203,7 @@ export class WorkspaceProvidersService {
       ),
       chat: [createChatProvider(resolveWorkspaceChatEndpoint(key.provider, key.chatModel, apiKey))],
       scoreThreshold: key.embeddingModel.scoreThreshold,
-      duplicateSimilarity: key.embeddingModel.duplicateSimilarity ?? this.serverProviders.duplicateSimilarity
+      duplicateSimilarity: key.embeddingModel.duplicateSimilarity ?? SEARCH_DUPLICATE_SIMILARITY_DEFAULT
     };
   }
 

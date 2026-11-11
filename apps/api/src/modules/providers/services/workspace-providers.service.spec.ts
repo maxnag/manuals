@@ -10,6 +10,7 @@ import { ProviderKeyRejectedError } from '../errors/provider-key-rejected.error'
 import { IChatProvider } from '../interfaces/chat-provider.interface';
 import { IEmbeddingProvider } from '../interfaces/embedding-provider.interface';
 import { IEncryptedProviderKey, IKeyProvider, IWorkspaceProviderKey } from '../interfaces/provider-key.interface';
+import { ModelRepository } from '../repositories/model.repository';
 import { ProviderKeyRepository } from '../repositories/provider-key.repository';
 import { OpenAICompatibleEmbeddingProvider } from './open-a-i-compatible-embedding.provider';
 import { ProviderKeyCipherService } from './provider-key-cipher.service';
@@ -50,6 +51,7 @@ describe('WorkspaceProvidersService (unit)', () => {
   let service: WorkspaceProvidersService;
   let cipher: ProviderKeyCipherService;
   let repository: ProviderKeyRepository;
+  let modelRepository: ModelRepository;
   let config: Record<string, unknown>;
   const serverEmbedding = createMock<IEmbeddingProvider>({ provider: 'ollama', model: 'qwen3-embedding:8b', dims: 1024 });
   const serverChat = [createMock<IChatProvider>({ provider: 'ollama', model: 'qwen3.8:27b-mlx' })];
@@ -64,6 +66,7 @@ describe('WorkspaceProvidersService (unit)', () => {
         WorkspaceProvidersService,
         { provide: ProviderKeyCipherService, useValue: createMock<ProviderKeyCipherService>() },
         { provide: ProviderKeyRepository, useValue: createMock<ProviderKeyRepository>() },
+        { provide: ModelRepository, useValue: createMock<ModelRepository>() },
         { provide: SERVER_EMBEDDING_PROVIDER, useValue: serverEmbedding },
         { provide: SERVER_CHAT_PROVIDER_CHAIN, useValue: serverChat },
         { provide: ConfigService, useValue: configService }
@@ -73,6 +76,8 @@ describe('WorkspaceProvidersService (unit)', () => {
     service = moduleFixture.get(WorkspaceProvidersService);
     cipher = moduleFixture.get(ProviderKeyCipherService);
     repository = moduleFixture.get(ProviderKeyRepository);
+    modelRepository = moduleFixture.get(ModelRepository);
+    jest.spyOn(modelRepository, 'findEmbeddingCalibration').mockResolvedValue({ scoreThreshold: 0.55, duplicateSimilarity: 0.86 });
     jest.spyOn(cipher, 'decrypt').mockReturnValue(API_KEY);
     jest.spyOn(cipher, 'isOutdated').mockReturnValue(false);
     jest.spyOn(Logger.prototype, 'debug').mockImplementation();
@@ -80,7 +85,7 @@ describe('WorkspaceProvidersService (unit)', () => {
   };
 
   beforeEach(async () => {
-    config = { PROVIDER_ENV_FALLBACK: false, SCORE_THRESHOLD: 0.55, DUPLICATE_SIMILARITY: 0.86, EMBEDDING_BATCH_SIZE: 16 };
+    config = { PROVIDER_ENV_FALLBACK: false, EMBEDDING_BATCH_SIZE: 16 };
     await build();
   });
 
@@ -105,7 +110,7 @@ describe('WorkspaceProvidersService (unit)', () => {
       expect(jest.spyOn(cipher, 'decrypt')).toHaveBeenCalledWith(ENCRYPTED, { workspaceId: WORKSPACE_ID, providerId: 2 });
     });
 
-    it('takes the server default when the embedding model has no duplicate similarity of its own', async () => {
+    it('takes the search default when the embedding model has no duplicate similarity of its own', async () => {
       jest.spyOn(repository, 'findActive').mockResolvedValue(keyOf({ embeddingModel: { ...EMBEDDING_MODEL, duplicateSimilarity: null } }));
 
       await expect(service.forWorkspace(WORKSPACE_ID)).resolves.toMatchObject({ duplicateSimilarity: 0.86 });

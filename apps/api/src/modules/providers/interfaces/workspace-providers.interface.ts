@@ -30,11 +30,12 @@ export interface IWorkspaceProviders {
   readonly chat: readonly IChatProvider[];
 
   /**
-   * Similarity below which the LLM is not called; belongs to the embedding model
+   * Similarity below which the LLM is not called; belongs to the embedding model. Null — the model is not calibrated:
+   * it can be searched (that is how it is calibrated), but not answered from
    *
-   * @var {number}
+   * @var {number | null}
    */
-  readonly scoreThreshold: number;
+  readonly scoreThreshold: number | null;
 
   /**
    * Chunks in different languages at least this similar are translations of one passage; belongs to the embedding model

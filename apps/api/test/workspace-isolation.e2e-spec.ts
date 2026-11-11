@@ -39,8 +39,7 @@ const PDF = Buffer.from('%PDF-1.4\n% not a real manual, the ingestion queue is m
 const config: Record<string, unknown> = {
   DATABASE_URL: DATABASE_URL_TEST,
   AUTH_SESSION_TTL_DAYS: 1,
-  TOP_K: 5,
-  DUPLICATE_SIMILARITY: 0.86
+  TOP_K: 5
 };
 
 describe('Workspace isolation over HTTP (e2e, rag_test)', () => {

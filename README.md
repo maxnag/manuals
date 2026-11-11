@@ -108,8 +108,10 @@ openssl rand -base64 48              # paste the output into AUTH_JWT_SECRET
 The rest has working defaults. The API validates the configuration at startup and refuses to start with a list of
 what is missing or invalid, e.g. a provider in `CHAT_PROVIDERS` without its key or model.
 
-Changing the embedding model (`EMBEDDING_MODEL`, `EMBEDDING_DIMS`) also needs a new `SCORE_THRESHOLD`: the default
-`0.55` is calibrated for `qwen3-embedding:8b`. Re-index (`pnpm ingest`) and calibrate with `pnpm eval -- --retrieval-only`.
+The similarity threshold belongs to the embedding model and lives in the model catalog (`models.score_threshold`):
+`0.55` is calibrated for `qwen3-embedding:8b`. Changing the embedding model (`EMBEDDING_MODEL`, `EMBEDDING_DIMS`) needs
+a threshold of its own: re-index (`pnpm ingest`), calibrate with `pnpm eval -- --retrieval-only` and set
+`models.score_threshold` of the model. Until then search works, but the chat and MCP refuse to answer.
 
 ### 3. Pull the models
 
@@ -198,7 +200,7 @@ returns the passages to the calling model instead of generating an answer.
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `search_appliance_docs` | `query`, optional `category` | Top passages with `source_file`, pages, `section`, `language`, `score`; empty `results` when the best similarity is below `SCORE_THRESHOLD` |
+| `search_appliance_docs` | `query`, optional `category` | Top passages with `source_file`, pages, `section`, `language`, `score`; empty `results` when the best similarity is below the threshold of the embedding model |
 | `list_categories` | — | Categories of the manuals, with document count and languages |
 
 Setup:

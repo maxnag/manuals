@@ -118,8 +118,6 @@ const baseEnvSchema = z.object({
   CUSTOM_CHAT_MODEL: optional(z.string()),
 
   TOP_K: z.coerce.number().int().min(1).max(50).default(5),
-  SCORE_THRESHOLD: z.coerce.number().min(0).max(1).default(0.55),
-  DUPLICATE_SIMILARITY: z.coerce.number().min(0).max(1).default(0.86),
 
   MCP_WORKSPACE_ID: z.guid().default(DEFAULT_WORKSPACE_ID)
 });

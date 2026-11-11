@@ -74,31 +74,27 @@ CREATE TABLE workspace_provider_keys (
   CONSTRAINT workspace_provider_keys_key_version_check CHECK (key_version >= 1)
 );
 
-INSERT INTO providers (code, name, byok_enabled) VALUES
-  ('ollama', 'Ollama', false),
-  ('openai', 'OpenAI', true),
-  ('anthropic', 'Anthropic', false),
-  ('deepseek', 'DeepSeek', false),
-  ('gemini', 'Google Gemini', false),
-  ('custom', 'OpenAI-compatible server', false);
+INSERT INTO providers (id, code, name, byok_enabled) VALUES
+  (1, 'ollama', 'Ollama', false),
+  (2, 'openai', 'OpenAI', true),
+  (3, 'anthropic', 'Anthropic', false),
+  (4, 'deepseek', 'DeepSeek', false),
+  (5, 'gemini', 'Google Gemini', false),
+  (6, 'custom', 'OpenAI-compatible server', false);
 
-INSERT INTO models (provider_id, kind, model, dims, label, is_default, price_input, prices_checked_at)
-SELECT id, 'embedding', 'text-embedding-3-small', 1536, 'text-embedding-3-small', true, 0.02, '2026-11-11'
-FROM providers WHERE code = 'openai';
+INSERT INTO models (id, provider_id, kind, model, dims, label, is_default, price_input, prices_checked_at) VALUES
+  (1, 2, 'embedding', 'text-embedding-3-small', 1536, 'text-embedding-3-small', true, 0.02, '2026-11-11');
 
 INSERT INTO models (
-  provider_id, kind, model, label, selectable, is_default, max_tokens_parameter, supports_reasoning_effort, supports_temperature,
+  id, provider_id, kind, model, label, selectable, is_default, max_tokens_parameter, supports_reasoning_effort, supports_temperature,
   price_input, price_cached_input, price_output, prices_checked_at
-)
-SELECT p.id, 'chat', m.model, m.label, true, m.is_default, 'max_completion_tokens', true, false,
-       m.price_input, m.price_cached_input, m.price_output, '2026-11-11'
-FROM providers p
-CROSS JOIN (VALUES
-  ('gpt-5-nano', 'GPT-5 nano', false, 0.05, 0.005, 0.40),
-  ('gpt-6-luna', 'GPT-6 Luna', true, 0.10, 0.01, 0.50),
-  ('gpt-6.1-terra', 'GPT-6.1 Terra', false, 1.00, 0.05, 5.00)
-) AS m (model, label, is_default, price_input, price_cached_input, price_output)
-WHERE p.code = 'openai';
+) VALUES
+  (2, 2, 'chat', 'gpt-5-nano', 'GPT-5 nano', true, false, 'max_completion_tokens', true, false, 0.05, 0.005, 0.40, '2026-11-11'),
+  (3, 2, 'chat', 'gpt-6-luna', 'GPT-6 Luna', true, true, 'max_completion_tokens', true, false, 0.10, 0.01, 0.50, '2026-11-11'),
+  (4, 2, 'chat', 'gpt-6.1-terra', 'GPT-6.1 Terra', true, false, 'max_completion_tokens', true, false, 1.00, 0.05, 5.00, '2026-11-11');
+
+SELECT setval(pg_get_serial_sequence('providers', 'id'), (SELECT max(id) FROM providers));
+SELECT setval(pg_get_serial_sequence('models', 'id'), (SELECT max(id) FROM models));
 
 COMMENT ON TABLE providers IS 'LLM and embedding providers. How to call one (adapter, base URL) lives in code and is looked up by code; the table says what is offered';
 COMMENT ON COLUMN providers.code IS 'Provider name used by the code: ollama, openai, anthropic, deepseek, gemini, custom';

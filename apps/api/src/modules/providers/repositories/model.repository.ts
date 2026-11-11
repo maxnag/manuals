@@ -3,6 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { MaxTokensParameterEnum, ModelKindEnum } from '@manuals/shared';
 
 import { DatabaseService } from '../../database/services/database.service';
+import { IEmbeddingCalibration } from '../interfaces/embedding-calibration.interface';
 import { IKeyChatModel, IKeyProvider } from '../interfaces/provider-key.interface';
 
 /**
@@ -220,6 +221,28 @@ export class ModelRepository {
     );
 
     return rows[0]?.id ?? null;
+  }
+
+  /**
+   * Calibrated retrieval settings of an embedding model; null when the model is not in the catalog
+   *
+   * @param {string} provider Provider code
+   * @param {string} model
+   * @param {number} dims
+   *
+   * @returns {Promise<IEmbeddingCalibration | null>}
+   */
+  async findEmbeddingCalibration(provider: string, model: string, dims: number): Promise<IEmbeddingCalibration | null> {
+    const { rows } = await this.databaseService.query<{ score_threshold: number | null; duplicate_similarity: number | null }>(
+      `SELECT m.score_threshold, m.duplicate_similarity
+       FROM models m
+       JOIN providers p ON p.id = m.provider_id
+       WHERE p.code = $1 AND m.kind = $2 AND m.model = $3 AND m.dims = $4`,
+      [provider, ModelKindEnum.EMBEDDING, model, dims]
+    );
+    const row = rows[0];
+
+    return row === undefined ? null : { scoreThreshold: row.score_threshold, duplicateSimilarity: row.duplicate_similarity };
   }
 
   /**
