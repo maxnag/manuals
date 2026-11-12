@@ -11,6 +11,7 @@
     "db:migrate:test": "node --env-file-if-exists=../../.env scripts/migrate.mts --test",
     "ingest": "node --env-file-if-exists=../../.env dist/ingest.js",
     "eval": "node --env-file-if-exists=../../.env dist/eval.js",
+    "vector:check": "node --env-file-if-exists=../../.env scripts/vector-check.mts",
     "test": "NODE_OPTIONS='--experimental-vm-modules --disable-warning=ExperimentalWarning' jest",
     "test:watch": "NODE_OPTIONS='--experimental-vm-modules --disable-warning=ExperimentalWarning' jest --watch",
     "test:coverage": "NODE_OPTIONS='--experimental-vm-modules --disable-warning=ExperimentalWarning' jest --coverage",

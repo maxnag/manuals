@@ -236,6 +236,7 @@ pnpm test:e2e             # API end-to-end tests on the rag_test database (pnpm 
 pnpm typecheck && pnpm lint && pnpm prettier
 pnpm eval                 # answer quality on eval/fixtures.json; --retrieval-only for search metrics in seconds
 pnpm ingest -- --help     # index manuals from the command line
+pnpm vector:check -- -q "..."  # vector search step by step: dimensions, cosine, norms, HNSW plan and recall
 ```
 
 ```
