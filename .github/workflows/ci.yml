@@ -1,0 +1,32 @@
+name: CI
+
+# Every push to a branch and every pull request; a release tag runs the same checks as the first job of the deploy workflow.
+on:
+  pull_request:
+  push:
+    branches: ['**']
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: pnpm/action-setup@v6.1.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          # The Node.js of the images (Dockerfile, NODE_VERSION): an LTS release, fixed
+          node-version: 24.22.3
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm prettier
+      - run: pnpm typecheck
+      # The configuration module validates .env as soon as it is imported, also in the CLI smoke test
+      - name: Test settings from the template
+        run: cp .env.example .env
+      - run: pnpm test

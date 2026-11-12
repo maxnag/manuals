@@ -1,0 +1,157 @@
+# Production stack on one server, in /opt/manuals. The deploy workflow writes /opt/manuals/.env from the secrets and
+# variables of the GitHub environment "production"; compose fills the ${...} below from it, and every container gets
+# only the variables listed for it. Only Caddy publishes ports: Docker writes its own iptables rules, so a published
+# port is open to the internet even when ufw denies it.
+#   docker compose up -d
+name: manuals-prod
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: '3'
+
+services:
+  caddy:
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    environment:
+      TZ: ${TZ:-UTC}
+      DOMAIN: ${DOMAIN:?DOMAIN is not set}
+      ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL is not set}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Account and certificates of Let's Encrypt: without it every recreated container requests a new certificate
+      # and soon hits the weekly limit of duplicate certificates.
+      - caddy_data:/data
+      - caddy_config:/config
+      # The Alpine image has no time zone database; the server's is used for TZ.
+      - /usr/share/zoneinfo:/usr/share/zoneinfo:ro
+    depends_on:
+      web:
+        condition: service_healthy
+    mem_limit: 128m
+    logging: *logging
+
+  web:
+    image: ${IMAGE_PREFIX:-ghcr.io/maxnag/manuals}-web:${TAG:?TAG is not set}
+    restart: unless-stopped
+    # Only what the web app reads: the secrets of the API stay out of this container.
+    environment:
+      TZ: ${TZ:-UTC}
+      API_URL: http://api:3001
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:3002/login').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    depends_on:
+      api:
+        condition: service_healthy
+    mem_limit: 512m
+    logging: *logging
+
+  api:
+    image: ${IMAGE_PREFIX:-ghcr.io/maxnag/manuals}-api:${TAG:?TAG is not set}
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-UTC}
+      NODE_ENV: production
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
+      DATABASE_URL: postgres://rag:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is not set}@postgres:5432/rag
+      REDIS_URL: redis://redis:6379
+      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?AUTH_JWT_SECRET is not set}
+      STORAGE_DRIVER: local
+      STORAGE_LOCAL_DIRECTORY: /data/uploads
+      # Users pay with their own OpenAI key; the keys are encrypted with this master key.
+      PROVIDER_ENV_FALLBACK: 'false'
+      PROVIDER_KEY_ENCRYPTION_KEYS: ${PROVIDER_KEY_ENCRYPTION_KEYS:?PROVIDER_KEY_ENCRYPTION_KEYS is not set}
+      # The server's own providers serve only the workspace of the CLI tools, which production does not run; the
+      # configuration check still requires them. The embedding model is the one of the model catalog.
+      EMBEDDING_PROVIDER: openai
+      EMBEDDING_MODEL: text-embedding-3-small
+      EMBEDDING_DIMS: '1536'
+      CHAT_PROVIDERS: openai
+      OPENAI_CHAT_MODEL: gpt-6-luna
+      OPENAI_API_KEY: unused
+    volumes:
+      # Uploaded manuals in a plain directory of the server: visible with ls, backed up with tar.
+      - ${UPLOADS_DIRECTORY:-/opt/manuals/data/uploads}:/data/uploads
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:3001/api/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    mem_limit: 1g
+    logging: *logging
+
+  # Applies pending SQL migrations and exits; the API starts only after it succeeds.
+  migrate:
+    image: ${IMAGE_PREFIX:-ghcr.io/maxnag/manuals}-api:${TAG:?TAG is not set}
+    command: ['node', 'scripts/migrate.mts']
+    environment:
+      TZ: ${TZ:-UTC}
+      DATABASE_URL: postgres://rag:${POSTGRES_PASSWORD}@postgres:5432/rag
+    depends_on:
+      postgres:
+        condition: service_healthy
+    logging: *logging
+
+  postgres:
+    image: pgvector/pgvector:0.8.7-pg16
+    restart: unless-stopped
+    # The time zone of the database is fixed when the volume is created; passing it on every start follows TZ.
+    command: ['postgres', '-c', 'timezone=${TZ:-UTC}', '-c', 'log_timezone=${TZ:-UTC}']
+    environment:
+      TZ: ${TZ:-UTC}
+      POSTGRES_USER: rag
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: rag
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U rag -d rag']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_limit: 768m
+    logging: *logging
+
+  redis:
+    image: redis:8.10.3-alpine
+    restart: unless-stopped
+    # noeviction: BullMQ jobs must never be silently evicted; appendonly: queued jobs survive restarts.
+    command: ['redis-server', '--appendonly', 'yes', '--maxmemory-policy', 'noeviction']
+    environment:
+      TZ: ${TZ:-UTC}
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_limit: 256m
+    logging: *logging
+
+volumes:
+  pgdata: {}
+  redisdata: {}
+  caddy_data: {}
+  caddy_config: {}

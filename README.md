@@ -213,6 +213,80 @@ In production the same variables point at Grafana Cloud: its OTLP endpoint and
 `OTEL_EXPORTER_OTLP_HEADERS="Authorization=Basic <base64 of instanceId:token>"`. Without an endpoint the logs stay on
 stdout.
 
+## Deployment
+
+One server with Docker Compose; a version tag deploys it: `git tag v1.2.3 && git push origin v1.2.3`. GitHub Actions
+runs the checks, builds the images of the API and the web app (one [`Dockerfile`](Dockerfile), two targets), pushes
+them to GitHub Container Registry tagged with the version, writes the server's `.env` from the GitHub environment
+`production` and over SSH makes the server pull the images and restart. Every push to a branch runs the checks only.
+The server builds nothing and keeps no source code: only [`deploy/`](deploy) files, the `.env` the workflow wrote, and
+the data.
+
+```
+Internet ─443/80─▶ Caddy (HTTPS, Let's Encrypt) ─▶ web (Next.js) ─▶ api (NestJS + ingestion worker) ─▶ PostgreSQL, Redis
+```
+
+- Only Caddy publishes ports (22, 80, 443 are open). Docker writes its own iptables rules, so a published port of the
+  database would be reachable from the internet even with ufw denying it; the API is internal too, the browser talks
+  to the web app only.
+- Every container gets only the variables listed for it in [`deploy/compose.yaml`](deploy/compose.yaml): the web app
+  never sees the secrets of the API.
+- Migrations run in a one-off `migrate` container before the API starts.
+- Uploaded manuals live in a plain directory of the server, `/opt/manuals/data/uploads`, mounted into the API container.
+- Users pay with their own OpenAI key (`PROVIDER_ENV_FALLBACK=false`); logs go to Grafana Cloud over OTLP.
+
+### Settings: the GitHub environment `production`
+
+Secrets and settings live in GitHub, not on the server, so a new server needs no hand-made configuration. Only the
+deploy job can read them, and the environment accepts version tags only, so no branch or pull request reaches them.
+
+```bash
+gh api -X PUT 'repos/{owner}/{repo}/environments/production' \
+  -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'
+gh api -X POST 'repos/{owner}/{repo}/environments/production/deployment-branch-policies' -f name='v*' -f type=tag
+```
+
+| Name | Kind | Value |
+|---|---|---|
+| `SERVER_HOST` | variable | IP address of the server |
+| `SERVER_USER` | variable | `deploy` |
+| `SERVER_SSH_KNOWN_HOSTS` | variable | `<SERVER_HOST> <host key printed by setup.sh>`: the workflow trusts only this key |
+| `SERVER_SSH_KEY` | secret | private key of the deploy workflow |
+| `DOMAIN` | variable | e.g. `manuals.example.com` |
+| `ACME_EMAIL` | variable | Let's Encrypt account |
+| `TZ` | variable | time zone of the containers, e.g. `Europe/Kyiv` (default UTC) |
+| `LOG_LEVEL` | variable | optional, default `info` |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | variable | OTLP endpoint of the Grafana Cloud stack; empty = `docker logs` only |
+| `OTEL_EXPORTER_OTLP_HEADERS` | secret | `Authorization=Basic <base64 of instanceId:token>` |
+| `POSTGRES_PASSWORD` | secret | `openssl rand -hex 24` (hex: it goes into a connection URL) |
+| `AUTH_JWT_SECRET` | secret | `openssl rand -base64 48` |
+| `PROVIDER_KEY_ENCRYPTION_KEYS` | secret | `1:` + `openssl rand -base64 32` — **keep a copy in a password manager**: GitHub never shows a secret again, and without this key the API keys users saved cannot be decrypted |
+
+Set them with `gh variable set NAME --env production --body '…'` and `gh secret set NAME --env production`. A value
+must not contain a single quote or a line break. The secrets can be generated straight into GitHub, e.g.
+`gh secret set POSTGRES_PASSWORD --env production --body "$(openssl rand -hex 24)"`. The password of the database is
+fixed when its volume is created: change it later only together with `ALTER USER rag PASSWORD '…'`.
+
+### A new server
+
+Ubuntu 24.04, x86; 4 GB of memory is enough.
+
+1. Point the DNS A records of the domain and of `www.` to the server — Let's Encrypt checks them on the first start.
+2. Create a key pair for the deploy workflow: `ssh-keygen -t ed25519 -f deploy_key -N ''`.
+3. `scp deploy/setup.sh root@<server>:` and `ssh root@<server> bash setup.sh "$(cat deploy_key.pub)"`: installs
+   Docker, ufw and automatic updates, creates the user `deploy` and `/opt/manuals`, and prints the host key.
+4. Update `SERVER_HOST`, `SERVER_SSH_KNOWN_HOSTS` and `SERVER_SSH_KEY` in the environment `production`.
+5. Push a version tag, or run **Deploy** by hand from the current tag.
+
+Roll back: Actions → **Deploy** → Run workflow → Use workflow from → Tags → an earlier version; the build is skipped.
+Back up and move to another server:
+
+```bash
+sudo /opt/manuals/backup.sh                     # database + uploads → /opt/manuals/backups/manuals-<UTC time>.tar.gz
+# new server: steps 1–5, copy the archive there, then
+sudo /opt/manuals/restore.sh manuals-<UTC time>.tar.gz
+```
+
 ## MCP server (Claude Code)
 
 The search is also available as an [MCP](https://modelcontextprotocol.io) server over stdio, so Claude Code (or any MCP
@@ -276,7 +350,7 @@ eval/         eval questions
 - Hybrid search (PostgreSQL full-text + vectors) and a reranker, for codes that embeddings blur (`E-3` vs `E-5`)
 - Figures in PDFs described by a vision model, so control panels and labels become searchable
 - Follow-up questions with conversation history, streamed answers
-- Editing a manual's category and title, S3 storage, CI with the eval, a public deployment
+- Editing a manual's category and title, S3 storage, the eval and the end-to-end tests in CI, scheduled off-site backups
 
 ## License
 
