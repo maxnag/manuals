@@ -2,11 +2,13 @@ packages:
   - apps/*
   - packages/*
 
-# Install scripts are opt-in (supply-chain safety). Both are denied on purpose:
+# Install scripts are opt-in (supply-chain safety). Each one below is denied on purpose:
 # - @scarf/scarf: usage telemetry pulled in by swagger-ui-dist
 # - @parcel/watcher: optional native watcher from Jest; prebuilt binaries are used instead
 # - msgpackr-extract: optional native msgpack accelerator from BullMQ; prebuilt binaries are used instead
+# - protobufjs: its postinstall only prints a version-scheme warning (OpenTelemetry exporters pull it in)
 allowBuilds:
   '@parcel/watcher': false
   '@scarf/scarf': false
   msgpackr-extract: false
+  protobufjs: false

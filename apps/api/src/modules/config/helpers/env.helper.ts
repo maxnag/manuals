@@ -1,6 +1,14 @@
 import { z } from 'zod';
 
-import { ChatProviderEnum, EmbeddingProviderEnum, NodeEnvEnum, ReasoningEffortEnum, StorageDriverEnum } from '@manuals/shared';
+import {
+  ChatProviderEnum,
+  EmbeddingProviderEnum,
+  LOG_OTEL_RESOURCE_DETECTORS,
+  LogLevelEnum,
+  NodeEnvEnum,
+  ReasoningEffortEnum,
+  StorageDriverEnum
+} from '@manuals/shared';
 
 import { DEFAULT_WORKSPACE_ID, PGVECTOR_HNSW_MAX_DIMS, PROVIDER_KEY_MASTER_KEY_BYTES } from '../../../constants';
 
@@ -72,6 +80,11 @@ const masterKeys = z
 const baseEnvSchema = z.object({
   NODE_ENV: z.enum(NodeEnvEnum).default(NodeEnvEnum.DEVELOPMENT),
   API_PORT: z.coerce.number().int().min(1).max(65535).default(3001),
+
+  LOG_LEVEL: z.enum(LogLevelEnum).default(LogLevelEnum.INFO),
+  OTEL_EXPORTER_OTLP_ENDPOINT: optional(z.url()),
+  OTEL_EXPORTER_OTLP_HEADERS: optional(z.string()),
+  OTEL_NODE_RESOURCE_DETECTORS: z.string().min(1).default(LOG_OTEL_RESOURCE_DETECTORS),
 
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/, error: 'must be a postgres:// URL' }),
   REDIS_URL: z.url({ protocol: /^rediss?$/, error: 'must be a redis:// URL' }),

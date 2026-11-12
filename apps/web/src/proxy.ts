@@ -1,7 +1,11 @@
 import { type NextRequest, NextResponse } from 'next/server';
+import { randomUUID } from 'node:crypto';
+
+import { LOG_REQUEST_ID_KEY } from '@manuals/shared';
 
 import { AUTH_HOME_PATH, AUTH_LOGIN_PATH, AUTH_PUBLIC_PATHS, SESSION_COOKIE_NAME } from './constants';
 import { refreshSession } from './server/auth-api';
+import { logger } from './server/logger';
 import { clearSessionCookie, setSessionCookie } from './server/session-cookie';
 import { isRefreshDue, readTokenLifetime } from './server/token-lifetime';
 
@@ -65,10 +69,14 @@ export const proxy = async (request: NextRequest): Promise<NextResponse> => {
     return NextResponse.next();
   }
 
+  const requestId = randomUUID();
+
   try {
-    const session = await refreshSession(token);
+    const session = await refreshSession(token, requestId);
 
     if (!session) {
+      logger.info({ message: 'Session refused on renewal', [LOG_REQUEST_ID_KEY]: requestId });
+
       return redirectTo(request, AUTH_LOGIN_PATH, true);
     }
 
@@ -77,10 +85,15 @@ export const proxy = async (request: NextRequest): Promise<NextResponse> => {
     const response = NextResponse.next({ request: { headers: request.headers } });
 
     setSessionCookie(response, session);
+    logger.info({ message: 'Session renewed', [LOG_REQUEST_ID_KEY]: requestId });
 
     return response;
   } catch (error) {
-    console.warn(`Session was not renewed: ${error instanceof Error ? error.message : String(error)}`);
+    logger.warn({
+      message: 'Session was not renewed',
+      reason: error instanceof Error ? error.message : String(error),
+      [LOG_REQUEST_ID_KEY]: requestId
+    });
 
     return NextResponse.next();
   }

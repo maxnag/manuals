@@ -69,6 +69,7 @@ most 0.52.
 | Web | Next.js 16 (App Router) as UI and backend-for-frontend, React 19, Tailwind CSS 4, SWR |
 | Database | PostgreSQL 16 + pgvector, plain SQL through `pg`, SQL migrations |
 | Background jobs | BullMQ + Redis |
+| Logs | pino (JSON lines) → OpenTelemetry (OTLP) → Loki + Grafana; Grafana Cloud in production |
 | Models | Ollama locally; OpenAI-compatible and Anthropic adapters |
 | Text | `pdf-parse`, `eld` (language detection), `gpt-tokenizer` |
 | Tests | Jest, supertest, React Testing Library |
@@ -104,6 +105,7 @@ openssl rand -base64 48              # paste the output into AUTH_JWT_SECRET
 | | `REDIS_PORT` + port in `REDIS_URL` | When 6579 is taken — both must match |
 | | `API_PORT` + port in `API_URL` | When 3001 is taken — both must match |
 | | `WEB_PORT` | When 3002 is taken |
+| Logs | `LOG_LEVEL`, `OTEL_EXPORTER_OTLP_ENDPOINT` | To send logs to Loki or Grafana Cloud, see [Logs](#logs) |
 
 The rest has working defaults. The API validates the configuration at startup and refuses to start with a list of
 what is missing or invalid, e.g. a provider in `CHAT_PROVIDERS` without its key or model.
@@ -126,7 +128,7 @@ Without a native Ollama (Linux, Windows): `docker compose --profile ollama up -d
 ### 4. Start the infrastructure and create the schema
 
 ```bash
-docker compose up -d --wait          # PostgreSQL + pgvector, Redis (ports from .env)
+docker compose up -d --wait          # PostgreSQL + pgvector, Redis, Loki + Grafana for logs (ports from .env)
 pnpm db:migrate
 ```
 
@@ -142,6 +144,7 @@ pnpm dev                             # API + web
 | API | http://localhost:3001/api (`API_PORT`) |
 | Swagger UI | http://localhost:3001/api/docs |
 | Health check | http://localhost:3001/api/health — the state of PostgreSQL, Redis and Ollama |
+| Logs (Grafana) | http://localhost:3003 (`GRAFANA_PORT`) — dashboard **Manuals: logs** |
 
 `pnpm dev:api` and `pnpm dev:web` start one of them.
 
@@ -190,6 +193,25 @@ The token is a stateless JWT (HS256). The web app keeps it in an httpOnly cookie
 it on a page visit once half of its lifetime has passed, so an active user is never signed out. Signing out removes
 the cookie; the token itself stays valid until it expires. Not built: email confirmation and password reset (they
 need outgoing mail).
+
+## Logs
+
+The API and the server side of the web app write one JSON line per event (pino): readable lines in development, JSON
+on stdout otherwise. Every line of a request carries its `request_id`: the web app creates it, passes it to the API in
+the `x-request-id` header and returns it to the browser, so one value finds a request in both services; the
+background processing of an upload logs the id of the upload request too. Lines never contain API keys, cookies,
+passwords, the text of a manual, questions or answers; credential fields are redacted as a second guard.
+
+The logs are also sent over OTLP to the log store set in `OTEL_EXPORTER_OTLP_ENDPOINT`. Locally it is the Loki that
+`docker compose up` starts with the database (`.env.example` points there); Grafana is at http://localhost:3003. Both
+listen on 127.0.0.1 only. Grafana opens on the **Manuals: logs** dashboard: lines by service and level, warnings and errors, and every line of
+one request (paste the `x-request-id` of a response). In Loki only `service_name` (`api`, `web`), `service_namespace`
+and `deployment_environment_name` are labels; `request_id` and the other fields are structured metadata, filtered as
+`{service_name="api"} | request_id="…"`, because a label per request would create a stream per request.
+
+In production the same variables point at Grafana Cloud: its OTLP endpoint and
+`OTEL_EXPORTER_OTLP_HEADERS="Authorization=Basic <base64 of instanceId:token>"`. Without an endpoint the logs stay on
+stdout.
 
 ## MCP server (Claude Code)
 

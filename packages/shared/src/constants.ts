@@ -47,3 +47,42 @@ export const PROVIDER_API_KEY_MIN_LENGTH = 20;
  * Longest API key accepted: well above the longest keys providers issue, short enough to refuse pasted documents
  */
 export const PROVIDER_API_KEY_MAX_LENGTH = 512;
+
+/**
+ * Header that carries the id of one user request from the web app to the API and back to the browser, so the log
+ * lines of both services can be found by one value
+ */
+export const REQUEST_ID_HEADER = 'x-request-id';
+
+/**
+ * Field of a log line that holds its text: the services log objects with a `message` field, so plain strings go there too
+ */
+export const LOG_MESSAGE_KEY = 'message';
+
+/**
+ * Field of a log line that holds the request id; a field, not a Loki label: one value per request would create a
+ * stream per request
+ */
+export const LOG_REQUEST_ID_KEY = 'request_id';
+
+/**
+ * OpenTelemetry `service.namespace` of every service of the project; tells its logs apart from other projects in a
+ * shared Grafana
+ */
+export const LOG_SERVICE_NAMESPACE = 'manuals';
+
+/**
+ * Fields replaced with "[Redacted]" in every log line, at the top level and one level down: a guard against a
+ * credential that reaches a log by mistake, on top of the rule never to log one
+ */
+export const LOG_REDACT_PATHS: readonly string[] = ['authorization', 'cookie', 'password', 'token', 'api_key'].flatMap(key => [
+  key,
+  `*.${key}`
+]);
+
+/**
+ * Default of OTEL_NODE_RESOURCE_DETECTORS: what the log exporter attaches to every line. "env" is
+ * OTEL_RESOURCE_ATTRIBUTES, "serviceinstance" an id per process; the SDK default ("all") also sends the host id, the OS
+ * user and the full command line to the log store
+ */
+export const LOG_OTEL_RESOURCE_DETECTORS = 'env,serviceinstance';

@@ -3,9 +3,15 @@
  */
 import { NextRequest } from 'next/server';
 
+import { LOG_REQUEST_ID_KEY } from '@manuals/shared';
+
 import { config, proxy } from './proxy';
+import { logger } from './server/logger';
+
+jest.mock('./server/logger', () => ({ logger: { info: () => undefined, warn: () => undefined } }));
 
 const DAY = 86_400;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const NOW = Math.floor(Date.now() / 1000);
 const RENEWED = { token: 'renewed-token', expires_at: '2030-01-02T03:04:05.000Z', user: { id: 'user-1' } };
 
@@ -22,6 +28,16 @@ const tokenAged = (ageDays: number, ttlDays = 30): string => {
 
   return `h.${Buffer.from(JSON.stringify({ iat, exp: iat + ttlDays * DAY })).toString('base64url')}.s`;
 };
+
+/**
+ * Request id the proxy sent to the API with the renewal
+ *
+ * @param {jest.SpiedFunction<typeof fetch>} fetchSpy
+ *
+ * @returns {string | null}
+ */
+const sentRequestId = (fetchSpy: jest.SpiedFunction<typeof fetch>): string | null =>
+  new Headers(fetchSpy.mock.calls[0]?.[1]?.headers).get('x-request-id');
 
 /**
  * Page visit with an optional session cookie
@@ -103,13 +119,55 @@ describe('proxy (unit)', () => {
 
     it('keeps the page and the old token when the API is down', async () => {
       jest.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('fetch failed'));
-      const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const warnSpy = jest.spyOn(logger, 'warn');
 
       const response = await proxy(visit('/', tokenAged(16)));
 
       expect(response.headers.get('location')).toBeNull();
       expect(response.cookies.get('manuals_session')).toBeUndefined();
-      expect(warnSpy).toHaveBeenCalledWith('Session was not renewed: fetch failed');
+      expect(warnSpy).toHaveBeenCalledWith(expect.objectContaining({ message: 'Session was not renewed', reason: 'fetch failed' }));
+    });
+
+    it('logs a renewal under the request id it sent to the API, without the token', async () => {
+      const fetchSpy = jest.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(RENEWED));
+      const infoSpy = jest.spyOn(logger, 'info');
+
+      await proxy(visit('/', tokenAged(16)));
+
+      expect(sentRequestId(fetchSpy)).toMatch(UUID);
+      expect(infoSpy).toHaveBeenCalledWith({ message: 'Session renewed', [LOG_REQUEST_ID_KEY]: sentRequestId(fetchSpy) });
+      expect(JSON.stringify(infoSpy.mock.calls)).not.toContain('renewed-token');
+    });
+
+    it('logs a refused renewal under the request id it sent to the API', async () => {
+      const fetchSpy = jest.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ statusCode: 401 }, { status: 401 }));
+      const infoSpy = jest.spyOn(logger, 'info');
+
+      await proxy(visit('/', tokenAged(16)));
+
+      expect(infoSpy).toHaveBeenCalledWith({ message: 'Session refused on renewal', [LOG_REQUEST_ID_KEY]: sentRequestId(fetchSpy) });
+    });
+
+    it('logs a failed renewal under the request id it sent to the API', async () => {
+      const fetchSpy = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('fetch failed'));
+      const warnSpy = jest.spyOn(logger, 'warn');
+
+      await proxy(visit('/', tokenAged(16)));
+
+      expect(sentRequestId(fetchSpy)).toMatch(UUID);
+      expect(warnSpy).toHaveBeenCalledWith(expect.objectContaining({ [LOG_REQUEST_ID_KEY]: sentRequestId(fetchSpy) }));
+    });
+
+    it('gives every renewal its own request id', async () => {
+      const fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(Response.json(RENEWED)));
+
+      await proxy(visit('/', tokenAged(16)));
+      await proxy(visit('/', tokenAged(16)));
+
+      const [first, second] = fetchSpy.mock.calls.map(([, init]) => new Headers(init?.headers).get('x-request-id'));
+
+      expect(first).toMatch(UUID);
+      expect(first).not.toBe(second);
     });
   });
 

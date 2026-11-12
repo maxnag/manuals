@@ -31,6 +31,7 @@ import {
 
 import { DOCUMENT_UPLOAD_MAX_BYTES, IDocument } from '@manuals/shared';
 
+import { RequestId } from '../../session/decorators/request-id.decorator';
 import { WorkspaceId } from '../../session/decorators/workspace-id.decorator';
 import { WorkspaceGuard } from '../../session/guards/workspace.guard';
 import { DocumentUploadDTO } from '../DTOs/document.d-t-o';
@@ -56,6 +57,7 @@ export class DocumentsController {
    * @param {Express.Multer.File | undefined} file
    * @param {DocumentUploadDTO} body
    * @param {string} workspaceId
+   * @param {string | undefined} requestId
    *
    * @returns {Promise<IDocument>}
    */
@@ -87,9 +89,10 @@ export class DocumentsController {
   create(
     @UploadedFile() file: Express.Multer.File | undefined,
     @Body() body: DocumentUploadDTO,
-    @WorkspaceId() workspaceId: string
+    @WorkspaceId() workspaceId: string,
+    @RequestId() requestId: string | undefined
   ): Promise<IDocument> {
-    return this.documentsService.upload(workspaceId, file, body);
+    return this.documentsService.upload(workspaceId, file, body, requestId);
   }
 
   /**

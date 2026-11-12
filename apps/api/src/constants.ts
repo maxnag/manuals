@@ -422,3 +422,13 @@ export const MCP_TOOL_SEARCH = 'search_appliance_docs';
  * MCP tool that lists the categories of the manuals, so the model can pass an exact category to the search
  */
 export const MCP_TOOL_CATEGORIES = 'list_categories';
+
+/**
+ * OpenTelemetry `service.name` of the API: the `service_name` label its lines get in Loki
+ */
+export const LOG_SERVICE_NAME = 'api';
+
+/**
+ * Paths whose requests are not logged: health checks run every few seconds and would bury the real traffic
+ */
+export const LOG_UNLOGGED_PATHS: ReadonlySet<string> = new Set(['/api/health']);

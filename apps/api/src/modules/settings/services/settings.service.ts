@@ -82,6 +82,7 @@ export class SettingsService {
    * @param {string} workspaceId
    * @param {string} code Provider code
    * @param {IProviderKeyUpdate} update
+   * @param {string | undefined} requestId Id of the request; the indexing it starts logs it
    *
    * @throws {NotFoundException} If the provider takes no keys, or only the model is sent and no key is stored
    * @throws {BadRequestException} If the chat model is not one of the provider's
@@ -90,7 +91,7 @@ export class SettingsService {
    *
    * @returns {Promise<IProviderSettingsResponse>}
    */
-  async save(workspaceId: string, code: string, update: IProviderKeyUpdate): Promise<IProviderSettingsResponse> {
+  async save(workspaceId: string, code: string, update: IProviderKeyUpdate, requestId?: string): Promise<IProviderSettingsResponse> {
     const provider = await this.findProvider(code);
     const binding = { workspaceId, providerId: provider.id };
 
@@ -114,7 +115,7 @@ export class SettingsService {
     await this.verify(provider, update.api_key);
     await this.providerKeyRepository.save(binding, encrypted, keyHint(update.api_key), update.chat_model_id);
     this.logger.log({ message: 'API key saved', workspace_id: workspaceId, provider: code, chat_model_id: update.chat_model_id });
-    await this.reindexIfChanged(workspaceId, embeddingBefore);
+    await this.reindexIfChanged(workspaceId, embeddingBefore, requestId);
 
     return this.get(workspaceId);
   }
@@ -124,18 +125,19 @@ export class SettingsService {
    *
    * @param {string} workspaceId
    * @param {string} code Provider code
+   * @param {string | undefined} requestId Id of the request; the indexing it starts logs it
    *
    * @throws {NotFoundException} If the provider takes no keys
    *
    * @returns {Promise<void>}
    */
-  async delete(workspaceId: string, code: string): Promise<void> {
+  async delete(workspaceId: string, code: string, requestId?: string): Promise<void> {
     const provider = await this.findProvider(code);
     const embeddingBefore = await this.embeddingOf(workspaceId);
 
     if (await this.providerKeyRepository.delete({ workspaceId, providerId: provider.id })) {
       this.logger.log({ message: 'API key deleted', workspace_id: workspaceId, provider: code });
-      await this.reindexIfChanged(workspaceId, embeddingBefore);
+      await this.reindexIfChanged(workspaceId, embeddingBefore, requestId);
     }
   }
 
@@ -216,15 +218,16 @@ export class SettingsService {
    *
    * @param {string} workspaceId
    * @param {string | null} embeddingBefore
+   * @param {string | undefined} requestId
    *
    * @returns {Promise<void>}
    */
-  private async reindexIfChanged(workspaceId: string, embeddingBefore: string | null): Promise<void> {
+  private async reindexIfChanged(workspaceId: string, embeddingBefore: string | null, requestId?: string): Promise<void> {
     const embeddingAfter = await this.embeddingOf(workspaceId);
 
     if (embeddingAfter !== null && embeddingAfter !== embeddingBefore) {
       this.logger.log({ message: 'Embedding model changed', workspace_id: workspaceId, from: embeddingBefore, to: embeddingAfter });
-      await this.documentsService.reindex(workspaceId);
+      await this.documentsService.reindex(workspaceId, requestId);
     }
   }
 

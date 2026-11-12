@@ -1,3 +1,5 @@
+import { REQUEST_ID_HEADER } from '@manuals/shared';
+
 /**
  * Base URL of the NestJS API when API_URL is not set: the API's default local port
  */
@@ -60,9 +62,9 @@ export const BFF_METHODS_WITH_BODY: ReadonlySet<string> = new Set(['POST', 'PUT'
 export const BFF_FORWARDED_REQUEST_HEADERS: readonly string[] = ['content-type', 'accept'];
 
 /**
- * Response headers passed back to the browser
+ * Response headers passed back to the browser; the request id lets a user report a failure by it
  */
-export const BFF_FORWARDED_RESPONSE_HEADERS: readonly string[] = ['content-type'];
+export const BFF_FORWARDED_RESPONSE_HEADERS: readonly string[] = ['content-type', REQUEST_ID_HEADER];
 
 /**
  * How often the manuals page re-reads the list while a document is queued or processing
@@ -139,3 +141,8 @@ export const UPLOAD_LANGUAGES_PATTERN = '[a-z]{2}(,[a-z]{2})*';
  * Bytes in a megabyte: file sizes and the upload limit are shown in MB
  */
 export const UPLOAD_BYTES_IN_MB = 1024 * 1024;
+
+/**
+ * OpenTelemetry `service.name` of the web app: the `service_name` label its lines get in Loki
+ */
+export const LOG_SERVICE_NAME = 'web';

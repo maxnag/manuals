@@ -1,6 +1,6 @@
 import 'server-only';
 
-import type { IAuthResponse, IUser } from '@manuals/shared';
+import { type IAuthResponse, type IUser, REQUEST_ID_HEADER } from '@manuals/shared';
 
 import { apiURL } from './api';
 
@@ -8,15 +8,16 @@ import { apiURL } from './api';
  * Exchanges a valid token for a new one with the full lifetime
  *
  * @param {string} token
+ * @param {string} requestId
  *
  * @throws {Error} If the API is unreachable or fails
  *
  * @returns {Promise<IAuthResponse | null>} null when the API refuses the token (expired, forged, account gone)
  */
-export const refreshSession = async (token: string): Promise<IAuthResponse | null> => {
+export const refreshSession = async (token: string, requestId: string): Promise<IAuthResponse | null> => {
   const response = await fetch(apiURL('auth/refresh'), {
     method: 'POST',
-    headers: { authorization: `Bearer ${token}` },
+    headers: { authorization: `Bearer ${token}`, [REQUEST_ID_HEADER]: requestId },
     cache: 'no-store'
   });
 

@@ -15,6 +15,7 @@ import {
 
 import { IProviderSettingsResponse } from '@manuals/shared';
 
+import { RequestId } from '../../session/decorators/request-id.decorator';
 import { WorkspaceId } from '../../session/decorators/workspace-id.decorator';
 import { WorkspaceGuard } from '../../session/guards/workspace.guard';
 import { ProviderKeyUpdateDTO } from '../DTOs/provider-key.d-t-o';
@@ -59,6 +60,7 @@ export class SettingsController {
    * @param {string} provider
    * @param {ProviderKeyUpdateDTO} body
    * @param {string} workspaceId
+   * @param {string | undefined} requestId
    *
    * @returns {Promise<IProviderSettingsResponse>}
    */
@@ -85,9 +87,10 @@ export class SettingsController {
   update(
     @Param('provider') provider: string,
     @Body() body: ProviderKeyUpdateDTO,
-    @WorkspaceId() workspaceId: string
+    @WorkspaceId() workspaceId: string,
+    @RequestId() requestId?: string
   ): Promise<IProviderSettingsResponse> {
-    return this.settingsService.save(workspaceId, provider, body);
+    return this.settingsService.save(workspaceId, provider, body, requestId);
   }
 
   /**
@@ -95,6 +98,7 @@ export class SettingsController {
    *
    * @param {string} provider
    * @param {string} workspaceId
+   * @param {string | undefined} requestId
    *
    * @returns {Promise<void>}
    */
@@ -107,7 +111,7 @@ export class SettingsController {
   })
   @ApiNoContentResponse({ description: 'Deleted, or there was no key' })
   @ApiNotFoundResponse({ description: 'The provider takes no keys' })
-  delete(@Param('provider') provider: string, @WorkspaceId() workspaceId: string): Promise<void> {
-    return this.settingsService.delete(workspaceId, provider);
+  delete(@Param('provider') provider: string, @WorkspaceId() workspaceId: string, @RequestId() requestId?: string): Promise<void> {
+    return this.settingsService.delete(workspaceId, provider, requestId);
   }
 }

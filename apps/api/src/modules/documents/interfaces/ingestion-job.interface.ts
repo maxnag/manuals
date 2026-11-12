@@ -22,4 +22,11 @@ export interface IIngestionJob {
    * @var {string[]}
    */
   readonly languages?: readonly string[];
+
+  /**
+   * Id of the upload request, so the log lines of the processing can be found by it; absent in jobs queued before it existed
+   *
+   * @var {string}
+   */
+  readonly requestId?: string;
 }

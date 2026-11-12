@@ -60,6 +60,7 @@ export class DocumentsService {
    * @param {string} workspaceId
    * @param {Express.Multer.File | undefined} file
    * @param {IDocumentUpload} upload
+   * @param {string} requestId Id of the upload request; the processing logs it
    *
    * @throws {BadRequestException} If there is no file or it is not a PDF
    * @throws {ConflictException} If the workspace has no API key and may not use the providers of the server: refused
@@ -68,7 +69,12 @@ export class DocumentsService {
    *
    * @returns {Promise<IDocument>}
    */
-  async upload(workspaceId: string, file: Express.Multer.File | undefined, upload: IDocumentUpload): Promise<IDocument> {
+  async upload(
+    workspaceId: string,
+    file: Express.Multer.File | undefined,
+    upload: IDocumentUpload,
+    requestId?: string
+  ): Promise<IDocument> {
     if (file === undefined) {
       throw new BadRequestException('A PDF is required in the "file" field');
     }
@@ -96,7 +102,7 @@ export class DocumentsService {
       fileHash
     });
 
-    await this.enqueue(workspaceId, document, file.buffer, upload.languages?.split(','));
+    await this.enqueue(workspaceId, document, file.buffer, upload.languages?.split(','), requestId);
     this.logger.log({ message: 'Document queued', document_id: document.id, bytes: file.size });
 
     return document;
@@ -177,19 +183,20 @@ export class DocumentsService {
    * new model are not embedded again. The stored file is reused; the languages kept the first time are kept again
    *
    * @param {string} workspaceId
+   * @param {string | undefined} requestId Id of the request that changed the model; the processing logs it
    *
    * @throws {Error} If the queue is unavailable
    *
    * @returns {Promise<number>} Documents queued
    */
-  async reindex(workspaceId: string): Promise<number> {
+  async reindex(workspaceId: string, requestId?: string): Promise<number> {
     const documents = (await this.documentRepository.findAll(workspaceId)).filter(
       document => document.status === DocumentStatusEnum.READY || document.status === DocumentStatusEnum.FAILED
     );
 
     for (const document of documents) {
       await this.documentRepository.updateStatus(workspaceId, document.id, DocumentStatusEnum.PENDING);
-      await this.queue(workspaceId, document.id, document.languages.length > 0 ? document.languages : undefined);
+      await this.queue(workspaceId, document.id, document.languages.length > 0 ? document.languages : undefined, requestId);
     }
 
     this.logger.log({ message: 'Documents queued for reindexing', workspace_id: workspaceId, documents: documents.length });
@@ -204,6 +211,7 @@ export class DocumentsService {
    * @param {IDocument} document
    * @param {Buffer} content
    * @param {string[] | undefined} languages
+   * @param {string | undefined} requestId
    *
    * @throws {ServiceUnavailableException} If the storage or the queue is unavailable
    *
@@ -213,11 +221,12 @@ export class DocumentsService {
     workspaceId: string,
     document: IDocument,
     content: Buffer,
-    languages: readonly string[] | undefined
+    languages: readonly string[] | undefined,
+    requestId: string | undefined
   ): Promise<void> {
     try {
       await this.fileStorage.put(documentStorageKey(workspaceId, document.id), content);
-      await this.queue(workspaceId, document.id, languages);
+      await this.queue(workspaceId, document.id, languages, requestId);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
 
@@ -240,15 +249,21 @@ export class DocumentsService {
    * @param {string} workspaceId
    * @param {string} documentId
    * @param {string[] | undefined} languages
+   * @param {string | undefined} requestId
    *
    * @throws {Error} If the queue is unavailable
    *
    * @returns {Promise<void>}
    */
-  private async queue(workspaceId: string, documentId: string, languages: readonly string[] | undefined): Promise<void> {
+  private async queue(
+    workspaceId: string,
+    documentId: string,
+    languages: readonly string[] | undefined,
+    requestId?: string
+  ): Promise<void> {
     await this.ingestionQueue.add(
       'ingest',
-      { workspaceId, documentId, languages },
+      { workspaceId, documentId, languages, requestId },
       {
         jobId: documentId,
         attempts: INGESTION_JOB_ATTEMPTS,

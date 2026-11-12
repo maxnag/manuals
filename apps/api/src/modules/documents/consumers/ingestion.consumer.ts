@@ -1,8 +1,9 @@
 import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Inject, Logger } from '@nestjs/common';
 import { Job } from 'bullmq';
+import { PinoLogger } from 'nestjs-pino';
 
-import { DocumentStatusEnum, IngestOutcomeEnum } from '@manuals/shared';
+import { DocumentStatusEnum, IngestOutcomeEnum, LOG_REQUEST_ID_KEY } from '@manuals/shared';
 
 import { FILE_STORAGE, INGESTION_QUEUE } from '../../../constants';
 import { DocumentRepository } from '../../ingestion/repositories/document.repository';
@@ -10,6 +11,16 @@ import { IngestionService } from '../../ingestion/services/ingestion.service';
 import type { IFileStorage } from '../../storage/interfaces/file-storage.interface';
 import { documentStorageKey } from '../helpers/storage-key.helper';
 import { IIngestionJob } from '../interfaces/ingestion-job.interface';
+
+/**
+ * Fields of every log line about a job: the upload request it came from. The document id is not bound: the lines
+ * name it themselves, and a key bound twice is written twice into one JSON line
+ *
+ * @param {Job<IIngestionJob>} job
+ *
+ * @returns {Record<string, string | undefined>}
+ */
+const jobBindings = (job: Job<IIngestionJob>): Record<string, string | undefined> => ({ [LOG_REQUEST_ID_KEY]: job.data.requestId });
 
 /**
  * Background ingestion of uploaded documents, one at a time: the same pipeline as the CLI.
@@ -29,17 +40,19 @@ export class IngestionConsumer extends WorkerHost {
    * @param {IngestionService} ingestionService
    * @param {DocumentRepository} documentRepository
    * @param {IFileStorage} fileStorage
+   * @param {PinoLogger} pinoLogger
    */
   constructor(
     private readonly ingestionService: IngestionService,
     private readonly documentRepository: DocumentRepository,
-    @Inject(FILE_STORAGE) private readonly fileStorage: IFileStorage
+    @Inject(FILE_STORAGE) private readonly fileStorage: IFileStorage,
+    private readonly pinoLogger: PinoLogger
   ) {
     super();
   }
 
   /**
-   * Ingests the uploaded file of the job's document
+   * Ingests the uploaded file of the job's document; every line logged meanwhile carries the id of the upload request
    *
    * @param {Job<IIngestionJob>} job
    *
@@ -47,7 +60,20 @@ export class IngestionConsumer extends WorkerHost {
    *
    * @returns {Promise<void>}
    */
-  async process(job: Job<IIngestionJob>): Promise<void> {
+  process(job: Job<IIngestionJob>): Promise<void> {
+    return this.pinoLogger.runInContext(() => this.ingest(job), { bindings: jobBindings(job) });
+  }
+
+  /**
+   * Ingests the uploaded file of the job's document
+   *
+   * @param {Job<IIngestionJob>} job
+   *
+   * @throws {Error} If the database or the storage fails
+   *
+   * @returns {Promise<void>}
+   */
+  private async ingest(job: Job<IIngestionJob>): Promise<void> {
     const { workspaceId, documentId, languages } = job.data;
     const document = await this.documentRepository.findById(workspaceId, documentId);
 
@@ -100,7 +126,19 @@ export class IngestionConsumer extends WorkerHost {
    * @returns {Promise<void>}
    */
   @OnWorkerEvent('failed')
-  async onFailed(job: Job<IIngestionJob>, error: Error): Promise<void> {
+  onFailed(job: Job<IIngestionJob>, error: Error): Promise<void> {
+    return this.pinoLogger.runInContext(() => this.settleFailure(job, error), { bindings: jobBindings(job) });
+  }
+
+  /**
+   * Notes a retry, or marks the document failed after the last attempt
+   *
+   * @param {Job<IIngestionJob>} job
+   * @param {Error} error
+   *
+   * @returns {Promise<void>}
+   */
+  private async settleFailure(job: Job<IIngestionJob>, error: Error): Promise<void> {
     if (job.attemptsMade < (job.opts.attempts ?? 1)) {
       this.logger.warn({ message: 'Ingestion job failed, will retry', document_id: job.data.documentId, reason: error.message });
 

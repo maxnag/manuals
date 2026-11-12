@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from 'next/server';
+import { randomUUID } from 'node:crypto';
 
-import { APIErrorCodeEnum } from '@manuals/shared';
+import { APIErrorCodeEnum, LOG_REQUEST_ID_KEY, REQUEST_ID_HEADER } from '@manuals/shared';
 
 import {
   BFF_FORWARDED_REQUEST_HEADERS,
@@ -11,6 +12,7 @@ import {
   SESSION_COOKIE_NAME
 } from '../../../constants';
 import { apiURL } from '../../../server/api';
+import { logger } from '../../../server/logger';
 import { clearSessionCookie } from '../../../server/session-cookie';
 
 /**
@@ -125,6 +127,12 @@ const handle = async (request: NextRequest, context: RouteContext<'/api/[...path
     }
   }
 
+  const requestId = randomUUID();
+  const apiPath = `/${path.join('/')}`;
+  const startedAt = Date.now();
+
+  headers.set(REQUEST_ID_HEADER, requestId);
+
   const forwarded: IForwardedRequest = {
     url: `${apiURL(path.join('/'))}${request.nextUrl.search}`,
     method: request.method,
@@ -135,6 +143,15 @@ const handle = async (request: NextRequest, context: RouteContext<'/api/[...path
   try {
     const upstream = await forward(forwarded, token);
     const response = new NextResponse(upstream.body, { status: upstream.status });
+
+    logger.info({
+      message: 'API call',
+      method: request.method,
+      path: apiPath,
+      status: upstream.status,
+      duration_ms: Date.now() - startedAt,
+      [LOG_REQUEST_ID_KEY]: requestId
+    });
 
     for (const name of BFF_FORWARDED_RESPONSE_HEADERS) {
       const value = upstream.headers.get(name);
@@ -150,7 +167,13 @@ const handle = async (request: NextRequest, context: RouteContext<'/api/[...path
 
     return response;
   } catch (error) {
-    console.warn(`API call failed: ${request.method} /${path.join('/')}: ${error instanceof Error ? error.message : String(error)}`);
+    logger.warn({
+      message: 'API call failed',
+      method: request.method,
+      path: apiPath,
+      reason: error instanceof Error ? error.message : String(error),
+      [LOG_REQUEST_ID_KEY]: requestId
+    });
 
     return errorResponse(502, 'The API is unavailable');
   }

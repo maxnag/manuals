@@ -3,9 +3,15 @@
  */
 import { NextRequest } from 'next/server';
 
+import { LOG_REQUEST_ID_KEY } from '@manuals/shared';
+
+import { logger } from '../../../server/logger';
 import { DELETE, GET, POST, PUT } from './route';
 
+jest.mock('../../../server/logger', () => ({ logger: { info: () => undefined, warn: () => undefined } }));
+
 const API = 'http://api.test/api';
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
  * Route context of the catch-all segment
@@ -59,6 +65,17 @@ const fakeAPI = (answer: (url: string, init: RequestInit) => Response): jest.Spi
 
     return Promise.resolve(answer(url, init));
   });
+
+/**
+ * Request id the BFF sent with the n-th call to the API
+ *
+ * @param {jest.SpiedFunction<typeof fetch>} fetchSpy
+ * @param {number} call
+ *
+ * @returns {string | null}
+ */
+const sentRequestId = (fetchSpy: jest.SpiedFunction<typeof fetch>, call = 0): string | null =>
+  new Headers(fetchSpy.mock.calls[call]?.[1]?.headers).get('x-request-id');
 
 /**
  * Calls the fake API received
@@ -116,7 +133,7 @@ describe('BFF /api/[...path] (unit)', () => {
   });
 
   describe('forwarding', () => {
-    it('sends the cookie token as a bearer token, the query string and the content type, and nothing else', async () => {
+    it('sends the cookie token as a bearer token, the query string, the content type and its own request id, and nothing else', async () => {
       const fetchSpy = fakeAPI(() => Response.json([]));
 
       await GET(
@@ -133,7 +150,7 @@ describe('BFF /api/[...path] (unit)', () => {
       expect(url).toBe(`${API}/documents?status=ready`);
       expect(headers.get('authorization')).toBe('Bearer token');
       expect(headers.get('content-type')).toBe('application/json');
-      expect(headers.get('x-request-id')).toBeNull();
+      expect(headers.get('x-request-id')).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
       expect(headers.get('cookie')).toBeNull();
     });
 
@@ -234,13 +251,81 @@ describe('BFF /api/[...path] (unit)', () => {
   describe('API unavailable', () => {
     it('answers 502 when the API cannot be reached', async () => {
       jest.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('fetch failed'));
-      const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const warnSpy = jest.spyOn(logger, 'warn');
 
       const response = await GET(browserRequest('/api/documents', { cookie: 'manuals_session=token' }), context('documents'));
 
       expect(response.status).toBe(502);
       await expect(response.json()).resolves.toEqual({ statusCode: 502, message: 'The API is unavailable' });
-      expect(warnSpy).toHaveBeenCalledWith('API call failed: GET /documents: fetch failed');
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'API call failed', method: 'GET', path: '/documents', reason: 'fetch failed' })
+      );
+    });
+
+    it('logs the failed call under the request id it sent to the API', async () => {
+      const fetchSpy = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('fetch failed'));
+      const warnSpy = jest.spyOn(logger, 'warn');
+
+      await GET(browserRequest('/api/documents', { cookie: 'manuals_session=token' }), context('documents'));
+
+      expect(sentRequestId(fetchSpy)).toMatch(UUID);
+      expect(warnSpy).toHaveBeenCalledWith(expect.objectContaining({ [LOG_REQUEST_ID_KEY]: sentRequestId(fetchSpy) }));
+    });
+  });
+
+  describe('logging', () => {
+    it('logs one line per call under the request id it sent to the API: method, path, status, duration; no query, token or body', async () => {
+      const fetchSpy = fakeAPI(() => Response.json({ answer: 'ok' }));
+      const infoSpy = jest.spyOn(logger, 'info');
+
+      await POST(
+        browserRequest('/api/chat?category=oven', {
+          method: 'POST',
+          cookie: 'manuals_session=secret-token',
+          headers: { 'content-type': 'application/json' },
+          body: '{"question":"What does E-5 mean?"}'
+        }),
+        context('chat')
+      );
+
+      expect(infoSpy).toHaveBeenCalledTimes(1);
+      expect(infoSpy).toHaveBeenCalledWith({
+        message: 'API call',
+        method: 'POST',
+        path: '/chat',
+        status: 200,
+        duration_ms: expect.any(Number) as number,
+        [LOG_REQUEST_ID_KEY]: sentRequestId(fetchSpy)
+      });
+      expect(JSON.stringify(infoSpy.mock.calls)).not.toMatch(/secret-token|E-5|category/);
+    });
+
+    it('logs the status the API answered, an error included', async () => {
+      fakeAPI(() => Response.json({ statusCode: 409 }, { status: 409 }));
+      const infoSpy = jest.spyOn(logger, 'info');
+
+      await GET(browserRequest('/api/documents', { cookie: 'manuals_session=token' }), context('documents'));
+
+      expect(infoSpy).toHaveBeenCalledWith(expect.objectContaining({ message: 'API call', status: 409 }));
+    });
+
+    it('gives every call its own request id', async () => {
+      const fetchSpy = fakeAPI(() => Response.json([]));
+
+      await GET(browserRequest('/api/documents', { cookie: 'manuals_session=token' }), context('documents'));
+      await GET(browserRequest('/api/documents', { cookie: 'manuals_session=token' }), context('documents'));
+
+      expect(sentRequestId(fetchSpy, 0)).toMatch(UUID);
+      expect(sentRequestId(fetchSpy, 1)).toMatch(UUID);
+      expect(sentRequestId(fetchSpy, 0)).not.toBe(sentRequestId(fetchSpy, 1));
+    });
+
+    it('returns the request id of the API to the browser', async () => {
+      fakeAPI(() => Response.json([], { headers: { 'x-request-id': '3f2a9c4e-8d1b-4e6f-a7c5-0b9e2d4f6a81' } }));
+
+      const response = await GET(browserRequest('/api/documents', { cookie: 'manuals_session=token' }), context('documents'));
+
+      expect(response.headers.get('x-request-id')).toBe('3f2a9c4e-8d1b-4e6f-a7c5-0b9e2d4f6a81');
     });
   });
 });

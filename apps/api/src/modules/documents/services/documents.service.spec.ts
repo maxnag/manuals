@@ -15,6 +15,7 @@ import { DocumentsService } from './documents.service';
 
 const WORKSPACE_ID = '7b1f0c1e-3c55-4c43-9c43-2d5a8f1e9a10';
 const PDF = Buffer.from('%PDF-1.4\n% test\n');
+const REQUEST_ID = '3f2a9c4e-8d1b-4e6f-a7c5-0b9e2d4f6a81';
 
 /**
  * Document of the workspace
@@ -83,17 +84,17 @@ describe('DocumentsService (unit)', () => {
   });
 
   describe('upload()', () => {
-    it('stores the file and queues it, the document id being the job id', async () => {
+    it('stores the file and queues it with the id of the upload request, the document id being the job id', async () => {
       const putSpy = jest.spyOn(fileStorage, 'put');
       const addSpy = jest.spyOn(ingestionQueue, 'add');
 
-      await expect(service.upload(WORKSPACE_ID, fileOf(PDF), { category: 'oven', languages: 'en,uk' })).resolves.toMatchObject({
+      await expect(service.upload(WORKSPACE_ID, fileOf(PDF), { category: 'oven', languages: 'en,uk' }, REQUEST_ID)).resolves.toMatchObject({
         id: 'doc-1'
       });
       expect(putSpy).toHaveBeenCalledWith(`${WORKSPACE_ID}/doc-1.pdf`, PDF);
       expect(addSpy).toHaveBeenCalledWith(
         'ingest',
-        { workspaceId: WORKSPACE_ID, documentId: 'doc-1', languages: ['en', 'uk'] },
+        { workspaceId: WORKSPACE_ID, documentId: 'doc-1', languages: ['en', 'uk'], requestId: REQUEST_ID },
         expect.objectContaining({ jobId: 'doc-1' })
       );
     });
@@ -139,7 +140,7 @@ describe('DocumentsService (unit)', () => {
   });
 
   describe('reindex()', () => {
-    it('queues the ready and failed documents again with their languages and skips those in progress', async () => {
+    it('queues the ready and failed documents again with their languages and the request id, and skips those in progress', async () => {
       const statusSpy = jest.spyOn(documentRepository, 'updateStatus');
       const addSpy = jest.spyOn(ingestionQueue, 'add');
 
@@ -152,7 +153,7 @@ describe('DocumentsService (unit)', () => {
           documentOf('processing', DocumentStatusEnum.PROCESSING)
         ]);
 
-      await expect(service.reindex(WORKSPACE_ID)).resolves.toBe(2);
+      await expect(service.reindex(WORKSPACE_ID, REQUEST_ID)).resolves.toBe(2);
       expect(statusSpy.mock.calls).toEqual([
         [WORKSPACE_ID, 'ready', DocumentStatusEnum.PENDING],
         [WORKSPACE_ID, 'failed', DocumentStatusEnum.PENDING]
@@ -160,13 +161,13 @@ describe('DocumentsService (unit)', () => {
       expect(addSpy).toHaveBeenNthCalledWith(
         1,
         'ingest',
-        { workspaceId: WORKSPACE_ID, documentId: 'ready', languages: ['uk', 'en'] },
+        { workspaceId: WORKSPACE_ID, documentId: 'ready', languages: ['uk', 'en'], requestId: REQUEST_ID },
         expect.objectContaining({ jobId: 'ready' })
       );
       expect(addSpy).toHaveBeenNthCalledWith(
         2,
         'ingest',
-        { workspaceId: WORKSPACE_ID, documentId: 'failed', languages: undefined },
+        { workspaceId: WORKSPACE_ID, documentId: 'failed', languages: undefined, requestId: REQUEST_ID },
         expect.objectContaining({ jobId: 'failed' })
       );
     });
