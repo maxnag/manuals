@@ -1,5 +1,5 @@
 # HTTPS for DOMAIN: Caddy registers with Let's Encrypt, gets the certificate on the first start and renews it.
-# The DNS A record of DOMAIN (and www) must point to this server before the first start.
+# The DNS A record of DOMAIN must point to this server before the first start.
 # To try the setup without spending the Let's Encrypt limits, add to the global block:
 #   acme_ca https://acme-staging-v02.api.letsencrypt.org/directory
 {
@@ -12,8 +12,4 @@
 		max_size 60MB
 	}
 	reverse_proxy web:3002
-}
-
-www.{$DOMAIN} {
-	redir https://{$DOMAIN}{uri} permanent
 }
