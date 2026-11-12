@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prepares a fresh Ubuntu 24.04 LTS server for the app; safe to run again.
+# Prepares a fresh Ubuntu LTS server (24.04 or 26.04) for the app; safe to run again.
 #   scp deploy/setup.sh root@<server>:
 #   ssh root@<server> bash setup.sh "<public key of the deploy workflow>"
 # Installs Docker, opens only SSH, HTTP and HTTPS, creates the user "deploy" the workflow signs in as and the directory
@@ -22,8 +22,8 @@ fi
 
 # shellcheck source=/dev/null
 . /etc/os-release
-if [[ $ID != ubuntu || $VERSION_ID != 24.04 ]]; then
-  echo "Ubuntu 24.04 LTS expected, found $PRETTY_NAME" >&2
+if [[ $ID != ubuntu || ! $VERSION_ID =~ ^(24|26)\.04$ ]]; then
+  echo "Ubuntu LTS 24.04 or 26.04 expected, found $PRETTY_NAME" >&2
   exit 1
 fi
 

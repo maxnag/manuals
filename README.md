@@ -269,7 +269,7 @@ fixed when its volume is created: change it later only together with `ALTER USER
 
 ### A new server
 
-Ubuntu 24.04, x86; 4 GB of memory is enough.
+Ubuntu LTS (24.04 or 26.04), x86; 4 GB of memory is enough.
 
 1. Point the DNS A records of the domain and of `www.` to the server — Let's Encrypt checks them on the first start.
 2. Create a key pair for the deploy workflow: `ssh-keygen -t ed25519 -f deploy_key -N ''`.
