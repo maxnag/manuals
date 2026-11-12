@@ -23,9 +23,10 @@ jobs:
           node-version: 24.22.3
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # First: it builds @manuals/shared and generates the route types of Next.js, which the type-aware lint reads
+      - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm prettier
-      - run: pnpm typecheck
       # The configuration module validates .env as soon as it is imported, also in the CLI smoke test
       - name: Test settings from the template
         run: cp .env.example .env
