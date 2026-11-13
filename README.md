@@ -215,8 +215,18 @@ stdout.
 
 ## Deployment
 
-One server with Docker Compose; a version tag deploys it: `git tag v1.2.3 && git push origin v1.2.3`. GitHub Actions
-runs the checks, builds the images of the API and the web app (one [`Dockerfile`](Dockerfile), two targets), pushes
+One server with Docker Compose; a version tag deploys it. A release raises the version and tags it:
+
+```bash
+pnpm release              # on a clean main: patch +1 in every package.json, commit "chore(release): v1.2.4", tag v1.2.4
+git push --follow-tags    # pushes the commit and the tag: the tag deploys
+```
+
+The repository has one version: the root `package.json` and every workspace package carry the same one (a pre-commit
+hook and the CI check it), the deploy tag is `v` + that version (the deploy workflow refuses a tag that differs), and the
+running API reports it in `GET /api/health` (`version`), in Swagger and to MCP clients. The version is raised on release,
+not on every commit: a per-commit bump would change the same lines in every commit and conflict on every merge or rebase.
+GitHub Actions runs the checks, builds the images of the API and the web app (one [`Dockerfile`](Dockerfile), two targets), pushes
 them to GitHub Container Registry tagged with the version, writes the server's `.env` from the GitHub environment
 `production` and over SSH makes the server pull the images and restart. Every push to a branch runs the checks only.
 The server builds nothing and keeps no source code: only [`deploy/`](deploy) files, the `.env` the workflow wrote, and
@@ -276,7 +286,7 @@ Ubuntu LTS (24.04 or 26.04), x86; 4 GB of memory is enough.
 3. `scp deploy/setup.sh root@<server>:` and `ssh root@<server> bash setup.sh "$(cat deploy_key.pub)"`: installs
    Docker, ufw and automatic updates, creates the user `deploy` and `/opt/manuals`, and prints the host key.
 4. Update `SERVER_HOST`, `SERVER_SSH_KNOWN_HOSTS` and `SERVER_SSH_KEY` in the environment `production`.
-5. Push a version tag, or run **Deploy** by hand from the current tag.
+5. `pnpm release && git push --follow-tags`, or run **Deploy** by hand from the current tag.
 
 Roll back: Actions → **Deploy** → Run workflow → Use workflow from → Tags → an earlier version; the build is skipped.
 Back up and move to another server:
@@ -332,6 +342,7 @@ pnpm test:e2e             # API end-to-end tests on the rag_test database (pnpm 
 pnpm typecheck && pnpm lint && pnpm prettier
 pnpm eval                 # answer quality on eval/fixtures.json; --retrieval-only for search metrics in seconds
 pnpm ingest -- --help     # index manuals from the command line
+pnpm release              # raise the patch version of every package.json, commit and tag it (Deployment)
 ```
 
 ```

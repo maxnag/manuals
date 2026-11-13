@@ -8,6 +8,7 @@ import { HealthService } from '../services/health.service';
 import { HealthController } from './health.controller';
 
 const up = { status: HealthCheckStatusEnum.UP, latency_ms: 1 };
+const version = '1.2.3';
 
 describe('HealthController (unit)', () => {
   let moduleFixture: TestingModule;
@@ -33,7 +34,7 @@ describe('HealthController (unit)', () => {
   });
 
   it('returns the health report when nothing is down (200)', async () => {
-    const report: IHealthResponse = { status: HealthStatusEnum.OK, checks: { postgres: up, redis: up, ollama: up } };
+    const report: IHealthResponse = { status: HealthStatusEnum.OK, version, checks: { postgres: up, redis: up, ollama: up } };
 
     jest.spyOn(healthService, 'check').mockResolvedValue(report);
 
@@ -43,6 +44,7 @@ describe('HealthController (unit)', () => {
   it('answers 503 with the same report as the body when a check is down', async () => {
     const report: IHealthResponse = {
       status: HealthStatusEnum.ERROR,
+      version,
       checks: { postgres: up, redis: { status: HealthCheckStatusEnum.DOWN, error: 'ECONNREFUSED' }, ollama: up }
     };
 

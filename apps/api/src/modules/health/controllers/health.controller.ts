@@ -17,7 +17,7 @@ export class HealthController {
   constructor(private readonly healthService: HealthService) {}
 
   /**
-   * Infrastructure health: Postgres with pgvector, Redis, Ollama
+   * Infrastructure health: Postgres with pgvector, Redis, Ollama; and the version of the running API
    *
    * @throws {ServiceUnavailableException} If any check is "down"; the body has the same shape with error details
    *
@@ -28,7 +28,8 @@ export class HealthController {
     summary: 'Infrastructure health',
     description:
       'Checks Postgres (pgvector version, applied migrations), Redis (maxmemory-policy) and Ollama ' +
-      '(reachable, every configured model pulled). Ollama is skipped when the configuration does not use it.'
+      '(reachable, every configured model pulled). Ollama is skipped when the configuration does not use it. ' +
+      'The report also names the version of the running API.'
   })
   @ApiOkResponse({ description: 'All checks are "up" or "skipped".' })
   @ApiServiceUnavailableResponse({ description: 'At least one check is "down"; the body has the same shape with error details.' })

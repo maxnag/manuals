@@ -1,6 +1,6 @@
 {
   "name": "manuals",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "private": true,
   "description": "Ask AI a question about your manual and get an answer (RAG over user-uploaded manuals).",
   "license": "MIT",
@@ -20,18 +20,20 @@
     "test": "pnpm --filter @manuals/shared build && pnpm -r test",
     "test:e2e": "pnpm --filter @manuals/shared build && pnpm --filter @manuals/api test:e2e",
     "test:coverage": "pnpm --filter @manuals/shared build && pnpm -r test:coverage",
-    "typecheck": "pnpm --filter @manuals/shared build && pnpm -r typecheck",
+    "typecheck": "pnpm --filter @manuals/shared build && pnpm -r typecheck && tsc -p scripts",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "prettier": "prettier --check .",
     "prettier:fix": "prettier --write .",
     "prepare": "husky",
-    "diagram": "bash scripts/diagram.sh"
+    "diagram": "bash scripts/diagram.sh",
+    "release": "node scripts/version.mts release"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@next/eslint-plugin-next": "16.4.5",
     "@trivago/prettier-plugin-sort-imports": "6.0.2",
+    "@types/node": "24.19.2",
     "dependency-cruiser": "18.7.0",
     "eslint": "10.14.0",
     "eslint-config-prettier": "10.1.8",

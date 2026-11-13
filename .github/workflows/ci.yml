@@ -23,6 +23,8 @@ jobs:
           node-version: 24.22.3
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: One version in every package.json
+        run: node scripts/version.mts check
       # First: it builds @manuals/shared and generates the route types of Next.js, which the type-aware lint reads
       - run: pnpm typecheck
       - run: pnpm lint

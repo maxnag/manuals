@@ -5,7 +5,7 @@ import { z } from 'zod';
 
 import { CHAT_CATEGORY_MAX_LENGTH, CHAT_QUESTION_MAX_LENGTH, GuardrailCodeEnum } from '@manuals/shared';
 
-import { MCP_SERVER_NAME, MCP_SERVER_VERSION, MCP_TOOL_CATEGORIES, MCP_TOOL_SEARCH } from '../../../constants';
+import { APP_VERSION, MCP_SERVER_NAME, MCP_TOOL_CATEGORIES, MCP_TOOL_SEARCH } from '../../../constants';
 import { EnvType } from '../../config/helpers/env.helper';
 import { WorkspaceProvidersService } from '../../providers/services/workspace-providers.service';
 import { IRankedChunk } from '../../search/interfaces/search.interface';
@@ -182,7 +182,7 @@ export class McpService {
    * @returns {McpServer}
    */
   createServer(): McpServer {
-    const server = new McpServer({ name: MCP_SERVER_NAME, version: MCP_SERVER_VERSION });
+    const server = new McpServer({ name: MCP_SERVER_NAME, version: APP_VERSION });
 
     server.registerTool(
       MCP_TOOL_SEARCH,

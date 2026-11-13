@@ -5,6 +5,7 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { Logger as PinoLogger } from 'nestjs-pino';
 
 import { AppModule } from './app.module';
+import { APP_VERSION } from './constants';
 import { EnvType } from './modules/config/helpers/env.helper';
 
 /**
@@ -27,7 +28,7 @@ const bootstrap = async (): Promise<void> => {
     .setDescription(
       'Ask questions about your manuals. Answers come only from the manuals, with citations; otherwise the API says it found nothing.'
     )
-    .setVersion('0.1.0')
+    .setVersion(APP_VERSION)
     .addBearerAuth()
     .build();
 

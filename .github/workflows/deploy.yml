@@ -2,7 +2,8 @@ name: Deploy
 
 # A version tag (git tag v1.2.3 && git push origin v1.2.3): checks → images to GHCR tagged with the version → the server
 # pulls them and restarts. Roll back: run this workflow by hand "from" an earlier tag (Run workflow → Use workflow from →
-# Tags → v1.2.2); it skips the build and deploys the images of that version.
+# Tags → v1.2.2); it skips the build and deploys the images of that version. A release (pnpm release) raises the version
+# of every package.json and tags it; a pushed tag must match that version.
 # Settings live in the GitHub environment "production", which accepts tags v* only (README → Deployment).
 on:
   push:
@@ -22,12 +23,24 @@ env:
   TAG: ${{ github.ref_name }}
 
 jobs:
+  version:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Tag matches the version of package.json
+        run: |
+          version=$(jq -r .version package.json)
+          [[ "$TAG" == "v$version" ]] \
+            || { echo "::error::Tag $TAG does not match the version $version of package.json: release with pnpm release"; exit 1; }
+
   checks:
     if: github.event_name == 'push'
     uses: ./.github/workflows/ci.yml
 
   images:
-    needs: checks
+    needs: [version, checks]
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 30

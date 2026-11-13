@@ -1,6 +1,15 @@
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { DocumentFormatEnum } from '@manuals/shared';
+
+/**
+ * Version of the application: one version for the whole repository, raised by `pnpm release`; the deploy tag is "v" + it.
+ * Read from apps/api/package.json, one level above this file (dist/constants.js, or src/constants.ts under Jest) —
+ * moving this file to another folder changes the result
+ */
+export const APP_VERSION = (JSON.parse(readFileSync(path.resolve(__dirname, '../package.json'), 'utf8')) as { readonly version: string })
+  .version;
 
 /**
  * Workspace used by the CLI tools (ingest, eval, MCP) that act without a user session;
@@ -428,11 +437,6 @@ export const EVAL_CALIBRATION_THRESHOLDS: readonly number[] = [0.3, 0.35, 0.4, 0
  * Name the MCP server reports to its clients
  */
 export const MCP_SERVER_NAME = 'manuals';
-
-/**
- * Version the MCP server reports to its clients
- */
-export const MCP_SERVER_VERSION = '0.1.0';
 
 /**
  * MCP tool that searches the manuals; the name comes from the assignment

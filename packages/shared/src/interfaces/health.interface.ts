@@ -45,6 +45,13 @@ export interface IHealthResponse {
   readonly status: HealthStatusEnum;
 
   /**
+   * Version of the running API, "major.minor.patch": the deploy tag without its "v"
+   *
+   * @var {string}
+   */
+  readonly version: string;
+
+  /**
    * Result of every check
    *
    * @var {Record<HealthCheckNameEnum, IHealthCheckResult>}

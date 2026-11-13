@@ -11,7 +11,12 @@ import {
   IHealthResponse
 } from '@manuals/shared';
 
-import { HEALTH_ITERATIVE_SCAN_SINCE, HEALTH_OLLAMA_TIMEOUT_MS, HEALTH_REQUIRED_REDIS_EVICTION_POLICY } from '../../../constants';
+import {
+  APP_VERSION,
+  HEALTH_ITERATIVE_SCAN_SINCE,
+  HEALTH_OLLAMA_TIMEOUT_MS,
+  HEALTH_REQUIRED_REDIS_EVICTION_POLICY
+} from '../../../constants';
 import { EnvType } from '../../config/helpers/env.helper';
 import { RedisService } from '../../redis/services/redis.service';
 import { HealthRepository } from '../repositories/health.repository';
@@ -50,7 +55,8 @@ export class HealthService {
   ) {}
 
   /**
-   * Runs every check in parallel; the overall status is "error" when any check is "down"
+   * Runs every check in parallel; the overall status is "error" when any check is "down". The report names the running
+   * version, so a deploy can be confirmed by it
    *
    * @returns {Promise<IHealthResponse>}
    */
@@ -67,7 +73,7 @@ export class HealthService {
     };
     const anyDown = Object.values(checks).some(result => result.status === HealthCheckStatusEnum.DOWN);
 
-    return { status: anyDown ? HealthStatusEnum.ERROR : HealthStatusEnum.OK, checks };
+    return { status: anyDown ? HealthStatusEnum.ERROR : HealthStatusEnum.OK, version: APP_VERSION, checks };
   }
 
   /**
