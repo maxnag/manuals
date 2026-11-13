@@ -1,8 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
 
-import { LANGUAGE_QUERY_RELIABLE_MIN_LETTERS, LANGUAGE_QUERY_TIE_MARGIN, QUERY_TRANSLATION_MAX_LANGUAGES } from '../../../constants';
+import {
+  LANGUAGE_QUERY_RELIABLE_MIN_LETTERS,
+  LANGUAGE_QUERY_TIE_MARGIN,
+  LANGUAGE_WORKSPACE_MIN_LEADER_SHARE,
+  QUERY_TRANSLATION_MAX_LANGUAGES
+} from '../../../constants';
 import { LanguageDetectorService } from '../../language/services/language-detector.service';
-import { pickQueryLanguage } from '../helpers/query-language.helper';
+import { pickDocumentLanguages, pickQueryLanguage } from '../helpers/query-language.helper';
 import { IAnalyzedQuery, IQueryAnalysisRequest } from '../interfaces/query.interface';
 import { SearchRepository } from '../repositories/search.repository';
 import { QueryTranslatorService } from './query-translator.service';
@@ -41,7 +46,10 @@ export class QueryAnalyzerService {
    */
   async analyze(request: IQueryAnalysisRequest): Promise<IAnalyzedQuery> {
     const question = request.question.trim();
-    const documentLanguages = await this.searchRepository.findLanguages(request.workspaceId, request.category);
+    const documentLanguages = pickDocumentLanguages(
+      await this.searchRepository.findLanguages(request.workspaceId, request.category),
+      LANGUAGE_WORKSPACE_MIN_LEADER_SHARE
+    );
     const detected = pickQueryLanguage(this.languageDetectorService.rank(question), documentLanguages, LANGUAGE_QUERY_TIE_MARGIN);
     const targets =
       detected === null || documentLanguages.includes(detected) ? [] : documentLanguages.slice(0, QUERY_TRANSLATION_MAX_LANGUAGES);

@@ -26,7 +26,7 @@ describe('QueryAnalyzerService (unit)', () => {
    */
   const given = (ranking: ILanguageScore[], documentLanguages: string[], translation: IQueryTranslation): jest.SpyInstance => {
     jest.spyOn(languageDetectorService, 'rank').mockReturnValue(ranking);
-    jest.spyOn(searchRepository, 'findLanguages').mockResolvedValue(documentLanguages);
+    jest.spyOn(searchRepository, 'findLanguages').mockResolvedValue(documentLanguages.map(language => ({ language, chunks: 1 })));
 
     return jest.spyOn(queryTranslatorService, 'translate').mockResolvedValue(translation);
   };
@@ -85,6 +85,22 @@ describe('QueryAnalyzerService (unit)', () => {
 
       expect(translateSpy).toHaveBeenCalledWith(question, ['uk', 'ru'], PROVIDERS.chat);
       expect(analyzed).toMatchObject({ language: 'pl', translations, queries: [question, ...translations.map(item => item.text)] });
+    });
+
+    it('translates a question in a language only a stray chunk is written in: that language is not a document language', async () => {
+      const translations = [{ language: 'ru', text: 'Как сбросить код ошибки на духовом шкафу?' }];
+      const translateSpy = given([{ language: 'en', score: 0.9 }], [], { sourceLanguage: 'en', translations });
+      const question = 'How do I reset the error code on the oven?';
+
+      jest.spyOn(searchRepository, 'findLanguages').mockResolvedValue([
+        { language: 'ru', chunks: 44 },
+        { language: 'en', chunks: 1 }
+      ]);
+
+      const analyzed = await service.analyze({ workspaceId: WORKSPACE_ID, providers: PROVIDERS, question });
+
+      expect(translateSpy).toHaveBeenCalledWith(question, ['ru'], PROVIDERS.chat);
+      expect(analyzed).toMatchObject({ language: 'en', documentLanguages: ['ru'], queries: [question, translations[0]?.text] });
     });
 
     it('counts the document languages of the requested category only', async () => {

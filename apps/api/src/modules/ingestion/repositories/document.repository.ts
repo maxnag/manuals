@@ -62,7 +62,8 @@ export class DocumentRepository {
   constructor(private readonly databaseService: DatabaseService) {}
 
   /**
-   * Stored state of a ready document: its file hash, chunk hashes and how many chunks the model has embedded
+   * Stored state of a document in any processing state: its file hash, chunk hashes and how many chunks the model
+   * has embedded
    *
    * @param {string} workspaceId
    * @param {string} sourceFile
@@ -72,14 +73,14 @@ export class DocumentRepository {
    */
   async findState(workspaceId: string, sourceFile: string, modelId: number): Promise<IDocumentState | null> {
     const { rows } = await this.databaseService.query<IDocumentState>(
-      `SELECT d.id, d.file_hash, count(c.id)::int AS chunk_count, count(e.chunk_id)::int AS embedded_count,
+      `SELECT d.id, d.file_hash, d.status, count(c.id)::int AS chunk_count, count(e.chunk_id)::int AS embedded_count,
               coalesce(array_agg(c.content_hash ORDER BY c.chunk_index) FILTER (WHERE c.id IS NOT NULL), '{}') AS content_hashes
        FROM documents d
        LEFT JOIN chunks c ON c.document_id = d.id
        LEFT JOIN chunk_embeddings e ON e.chunk_id = c.id AND e.model_id = $3
-       WHERE d.workspace_id = $1 AND d.source_file = $2 AND d.status = $4
+       WHERE d.workspace_id = $1 AND d.source_file = $2
        GROUP BY d.id`,
-      [workspaceId, sourceFile, modelId, DocumentStatusEnum.READY]
+      [workspaceId, sourceFile, modelId]
     );
 
     return rows[0] ?? null;

@@ -395,9 +395,9 @@ const outlineHeadingAt = (lines: readonly string[], start: number, outlineIndex:
  * Splits extracted PDF text into blocks. Wrapped lines are rejoined into paragraphs; consecutive lines that start
  * with an error code ("E-3 …") become one table block, with wrapped cell lines glued to their row.
  * Headings come from the PDF outline when it has one: only a line (or a few wrapped lines) equal to a bookmark is a
- * heading, and table-of-contents lines are dropped; a section missing from the outline is still recognised when its
+ * heading, and table-of-contents lines are dropped; a section missing from the outline is still recognized when its
  * heading carries the next top-level number ("11." after "10.") and the outline has no heading with that number —
- * otherwise a numbered picture legend ("4 Heating element" under "3. PRODUCT DESCRIPTION") would open sections. Without an outline, short capitalised lines without
+ * otherwise a numbered picture legend ("4 Heating element" under "3. PRODUCT DESCRIPTION") would open sections. Without an outline, short capitalized lines without
  * closing punctuation that start a new paragraph become headings
  *
  * @param {IParsedPage[]} pages

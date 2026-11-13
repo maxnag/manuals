@@ -56,7 +56,7 @@ export class IngestionConsumer extends WorkerHost {
    *
    * @param {Job<IIngestionJob>} job
    *
-   * @throws {Error} If the database or the storage fails; the queue retries the job
+   * @throws {Error} If the database, the storage or the embedding provider fails; the queue retries the job
    *
    * @returns {Promise<void>}
    */
@@ -69,7 +69,7 @@ export class IngestionConsumer extends WorkerHost {
    *
    * @param {Job<IIngestionJob>} job
    *
-   * @throws {Error} If the database or the storage fails
+   * @throws {Error} If the database, the storage or the embedding provider fails
    *
    * @returns {Promise<void>}
    */
@@ -86,7 +86,7 @@ export class IngestionConsumer extends WorkerHost {
     await this.documentRepository.updateStatus(workspaceId, documentId, DocumentStatusEnum.PROCESSING);
 
     const report = await this.ingestionService.ingest({
-      filePath: document.source_file,
+      sourceFile: document.source_file,
       content: await this.fileStorage.read(documentStorageKey(workspaceId, documentId)),
       workspaceId,
       category: document.category,
@@ -95,7 +95,6 @@ export class IngestionConsumer extends WorkerHost {
     });
 
     if (report.outcome === IngestOutcomeEnum.UNCHANGED) {
-      await this.documentRepository.updateStatus(workspaceId, documentId, DocumentStatusEnum.READY);
       this.logger.log({ message: 'Document ready, nothing to embed', document_id: documentId, chunks: report.chunks });
 
       return;

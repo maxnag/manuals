@@ -112,7 +112,7 @@ const findRunningLines = (linesPerPage: readonly (readonly string[])[]): Set<str
 
 /**
  * Removes page furniture from extracted PDF text: soft hyphens, page-number lines and running headers/footers;
- * normalises whitespace and collapses runs of blank lines
+ * normalizes whitespace and collapses runs of blank lines
  *
  * @param {IParsedPage[]} pages
  *

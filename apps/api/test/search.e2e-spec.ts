@@ -125,10 +125,13 @@ describe('SearchRepository (e2e, rag_test)', () => {
   });
 
   describe('findLanguages()', () => {
-    it('lists the chunk languages of ready documents, the most frequent first', async () => {
+    it('lists the chunk languages of ready documents with their chunk counts, the most frequent first', async () => {
       await store({ chunks: [chunk(0, [1, 0, 0], { language: 'de' }), chunk(1, [0, 1, 0], { language: 'en' }), chunk(2, [0, 0, 1])] });
 
-      await expect(searchRepository.findLanguages(DEFAULT_WORKSPACE_ID)).resolves.toEqual(['en', 'de']);
+      await expect(searchRepository.findLanguages(DEFAULT_WORKSPACE_ID)).resolves.toEqual([
+        { language: 'en', chunks: 2 },
+        { language: 'de', chunks: 1 }
+      ]);
     });
 
     it('counts only the workspace and, when given, the category', async () => {
@@ -141,8 +144,11 @@ describe('SearchRepository (e2e, rag_test)', () => {
         chunks: [chunk(0, [1, 0, 0], { language: 'pl' })]
       });
 
-      await expect(searchRepository.findLanguages(DEFAULT_WORKSPACE_ID)).resolves.toEqual(['en', 'uk']);
-      await expect(searchRepository.findLanguages(DEFAULT_WORKSPACE_ID, 'washing')).resolves.toEqual(['en']);
+      await expect(searchRepository.findLanguages(DEFAULT_WORKSPACE_ID)).resolves.toEqual([
+        { language: 'en', chunks: 1 },
+        { language: 'uk', chunks: 1 }
+      ]);
+      await expect(searchRepository.findLanguages(DEFAULT_WORKSPACE_ID, 'washing')).resolves.toEqual([{ language: 'en', chunks: 1 }]);
     });
 
     it('skips documents that are not ready', async () => {

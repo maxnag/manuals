@@ -49,8 +49,9 @@ export const DOCUMENT_PDF_SIGNATURE = '%PDF-';
 export const INGESTION_QUEUE = 'ingestion';
 
 /**
- * Attempts of an ingestion job. Only infrastructure failures (database, storage) are retried: the embedding client
- * retries a busy provider itself, and a broken PDF fails the same way every time
+ * Attempts of an ingestion job. Only infrastructure failures are retried: the database, the storage, an embedding
+ * provider that stays down longer than the retries of its client. What the user has to fix — a broken PDF, a refused
+ * API key — fails the same way every time and is not retried
  */
 export const INGESTION_JOB_ATTEMPTS = 3;
 
@@ -230,6 +231,16 @@ export const LANGUAGE_QUERY_TIE_MARGIN = 0.02;
 export const LANGUAGE_QUERY_RELIABLE_MIN_LETTERS = 20;
 
 /**
+ * A language is a language of the workspace documents only with at least this share of the chunks of the most used
+ * one. A stray chunk — a quotation that got a section of its own, a detector mistake — must not make its language
+ * "present": a question in a present language is not translated, so the stray chunk would cost every such question
+ * its second search signal. The mistake the other way is cheap: a real but small language is treated as absent and
+ * its questions get one extra translation. Measured against the most used language, not all chunks, for the same
+ * reason as the document share at ingestion: a manual in twenty languages gives each of them 5% of the chunks
+ */
+export const LANGUAGE_WORKSPACE_MIN_LEADER_SHARE = 0.1;
+
+/**
  * A question in a language no document has is translated into this many document languages, most frequent first.
  * The multilingual embedding model already searches across languages; a translation is a second signal, and each one
  * costs an embedding and a search
@@ -295,6 +306,16 @@ export const INGEST_DOCUMENT_LANGUAGE_MIN_LETTERS = 40;
  * not the whole text, so a manual in twenty languages (5% of the text each) keeps all of them
  */
 export const INGEST_DOCUMENT_LANGUAGE_MIN_LEADER_SHARE = 0.1;
+
+/**
+ * Inside one section, a language with less than this share of the document letters of another language of the same
+ * section is a quotation in it and does not vote for the language of the section. Without it a long quotation outvotes
+ * a short section of a short document, and the section — its own text included — takes the language of the quotation.
+ * The value sits in the gap measured on real manuals: any two languages a manual is really written in are within 45%
+ * of each other, while a quotation that passes the document share above starts at 10%. A section written only
+ * in the smaller language is not affected: it has no other language to be a quotation in
+ */
+export const INGEST_QUOTE_LANGUAGE_MAX_HOST_SHARE = 0.3;
 
 /**
  * A PDF page with fewer letters is probably a scan or a full-page picture

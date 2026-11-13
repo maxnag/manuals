@@ -5,6 +5,7 @@ import { DocumentStatusEnum, ICategory } from '@manuals/shared';
 
 import { SEARCH_ITERATIVE_SCAN } from '../../../constants';
 import { DatabaseService } from '../../database/services/database.service';
+import { ILanguageUsage } from '../interfaces/language-usage.interface';
 import { ICandidateChunk, IVectorSearchQuery } from '../interfaces/search.interface';
 
 /**
@@ -40,16 +41,16 @@ export class SearchRepository {
   }
 
   /**
-   * Languages of the ready chunks of a workspace, the most frequent first
+   * Languages of the ready chunks of a workspace with the number of chunks in each, the most frequent first
    *
    * @param {string} workspaceId
    * @param {string} category Restricts the count to one category
    *
-   * @returns {Promise<string[]>}
+   * @returns {Promise<ILanguageUsage[]>}
    */
-  async findLanguages(workspaceId: string, category?: string): Promise<string[]> {
-    const { rows } = await this.databaseService.query<{ language: string }>(
-      `SELECT c.language
+  async findLanguages(workspaceId: string, category?: string): Promise<ILanguageUsage[]> {
+    const { rows } = await this.databaseService.query<ILanguageUsage>(
+      `SELECT c.language, count(*)::int AS chunks
        FROM chunks c
        JOIN documents d ON d.id = c.document_id
        WHERE d.workspace_id = $1
@@ -61,7 +62,7 @@ export class SearchRepository {
       [workspaceId, DocumentStatusEnum.READY, category ?? null]
     );
 
-    return rows.map(row => row.language);
+    return rows;
   }
 
   /**

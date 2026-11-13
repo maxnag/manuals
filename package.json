@@ -4,7 +4,7 @@
   "private": true,
   "description": "Ask AI a question about your manual and get an answer (RAG over user-uploaded manuals).",
   "license": "MIT",
-  "packageManager": "pnpm@12.11.2",
+  "packageManager": "pnpm@12.18.0",
   "engines": {
     "node": ">=24"
   },

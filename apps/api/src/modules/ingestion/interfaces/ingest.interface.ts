@@ -7,19 +7,19 @@ import { IChunkDraft } from './chunk.interface';
  */
 export interface IIngestRequest {
   /**
-   * Absolute path of the file, or only its name when content is given
+   * File name as stored in documents.source_file; its extension selects the parser
    *
    * @var {string}
    */
-  readonly filePath: string;
+  readonly sourceFile: string;
 
   /**
-   * File content; when given, the file is not read and filePath only names it — an upload kept in object storage
-   * has no local path
+   * File content. The caller reads it — from the disk, from the storage of uploads — so the pipeline does not know
+   * where files live
    *
    * @var {Buffer}
    */
-  readonly content?: Buffer;
+  readonly content: Buffer;
 
   /**
    * Workspace the document belongs to

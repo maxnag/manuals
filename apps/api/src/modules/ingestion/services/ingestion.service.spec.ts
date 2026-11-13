@@ -5,7 +5,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { APIErrorCodeEnum, ChunkTypeEnum, IngestOutcomeEnum } from '@manuals/shared';
+import { APIErrorCodeEnum, ChunkTypeEnum, DocumentStatusEnum, IngestOutcomeEnum } from '@manuals/shared';
 
 import { sha256 } from '../../../helpers/hash.helper';
 import { LanguageDetectorService } from '../../language/services/language-detector.service';
@@ -44,7 +44,7 @@ describe('IngestionService (unit)', () => {
   let replaceSpy: jest.SpiedFunction<DocumentRepository['replace']>;
 
   const ingest = (overrides: Partial<Parameters<IngestionService['ingest']>[0]> = {}) =>
-    ingestionService.ingest({ filePath: OVEN, workspaceId: WORKSPACE_ID, ...overrides });
+    ingestionService.ingest({ sourceFile: path.basename(OVEN), content: readFileSync(OVEN), workspaceId: WORKSPACE_ID, ...overrides });
 
   const lastReplacement = (): IDocumentReplacement => replaceSpy.mock.calls.at(-1)?.[0] as IDocumentReplacement;
 
@@ -59,6 +59,7 @@ describe('IngestionService (unit)', () => {
     jest.spyOn(documentRepository, 'findState').mockResolvedValue({
       id: 'document-id',
       file_hash: sha256(readFileSync(OVEN)),
+      status: DocumentStatusEnum.READY,
       chunk_count: hashes.length,
       embedded_count: hashes.length,
       content_hashes: hashes,
@@ -159,6 +160,18 @@ describe('IngestionService (unit)', () => {
       expect(replaceSpy).not.toHaveBeenCalled();
     });
 
+    it('marks an unchanged document ready when its status says otherwise, e.g. while the upload worker processes it', async () => {
+      const statusSpy = jest.spyOn(documentRepository, 'updateStatus');
+
+      await storeOven({ status: DocumentStatusEnum.PROCESSING });
+
+      const report = await ingest();
+
+      expect(report.outcome).toBe(IngestOutcomeEnum.UNCHANGED);
+      expect(statusSpy.mock.calls).toEqual([[WORKSPACE_ID, 'document-id', DocumentStatusEnum.READY]]);
+      expect(replaceSpy).not.toHaveBeenCalled();
+    });
+
     it('re-ingests the same file when the active model has not embedded every chunk', async () => {
       await storeOven({ embedded_count: 0 });
 
@@ -240,11 +253,10 @@ describe('IngestionService (unit)', () => {
 
   describe('failures', () => {
     it.each([
-      ['a missing file', path.join(REPOSITORY_ROOT, 'fixtures/manuals/missing.md'), /ENOENT/],
       ['an unsupported file type', path.join(REPOSITORY_ROOT, 'package.json'), /unsupported file type/],
       ['a file without a category', path.join(REPOSITORY_ROOT, 'fixtures/README.md'), /category is unknown/]
     ])('reports %s as FAILED instead of throwing', async (_case, filePath, note) => {
-      const report = await ingest({ filePath });
+      const report = await ingest({ sourceFile: path.basename(filePath), content: readFileSync(filePath) });
 
       expect(report.outcome).toBe(IngestOutcomeEnum.FAILED);
       expect(report.note).toMatch(note);
@@ -258,13 +270,10 @@ describe('IngestionService (unit)', () => {
       expect(report.note).toMatch(/no text to index/);
     });
 
-    it('fails without storing anything when the embedding model is unavailable', async () => {
+    it('throws without storing anything when the embedding model is unavailable, so that the caller can retry', async () => {
       embedSpy.mockRejectedValue(new Error('connect ECONNREFUSED 127.0.0.1:11434'));
 
-      const report = await ingest();
-
-      expect(report.outcome).toBe(IngestOutcomeEnum.FAILED);
-      expect(report.note).toMatch(/ECONNREFUSED/);
+      await expect(ingest()).rejects.toThrow(/ECONNREFUSED/);
       expect(replaceSpy).not.toHaveBeenCalled();
     });
 

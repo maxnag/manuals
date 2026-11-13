@@ -83,18 +83,24 @@ describe('IngestionConsumer (unit)', () => {
 
       expect(statusSpy.mock.calls).toEqual([[WORKSPACE_ID, 'doc-1', DocumentStatusEnum.PROCESSING]]);
       expect(ingestSpy).toHaveBeenCalledWith(
-        expect.objectContaining({ filePath: 'oven.pdf', content: CONTENT, workspaceId: WORKSPACE_ID, category: 'oven', languages: ['en'] })
+        expect.objectContaining({
+          sourceFile: 'oven.pdf',
+          content: CONTENT,
+          workspaceId: WORKSPACE_ID,
+          category: 'oven',
+          languages: ['en']
+        })
       );
     });
 
-    it('marks a document whose chunks are all embedded already ready, not failed — the reindex after a key change', async () => {
+    it('does not mark failed a document whose chunks are all embedded already: the ingestion left it ready — the reindex after a key change', async () => {
       const statusSpy = jest.spyOn(documentRepository, 'updateStatus');
 
       jest.spyOn(ingestionService, 'ingest').mockResolvedValue(reportOf(IngestOutcomeEnum.UNCHANGED, 'same chunks already embedded'));
 
       await consumer.process(jobOf());
 
-      expect(statusSpy).toHaveBeenLastCalledWith(WORKSPACE_ID, 'doc-1', DocumentStatusEnum.READY);
+      expect(statusSpy.mock.calls).toEqual([[WORKSPACE_ID, 'doc-1', DocumentStatusEnum.PROCESSING]]);
     });
 
     it('marks the document failed with the note of a failed ingestion', async () => {

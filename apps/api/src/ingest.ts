@@ -1,5 +1,5 @@
 import { NestFactory } from '@nestjs/core';
-import { readdir } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -96,7 +96,10 @@ const printReports = (reports: readonly IIngestReport[], showChunks: boolean): v
 };
 
 /**
- * Ingests the requested files one by one
+ * Ingests the requested files one by one. A file the pipeline refuses is a FAILED row of the table and the run goes on;
+ * a failure of the database or of the embedding provider stops the run after printing the files done so far
+ *
+ * @throws {Error} If a file cannot be read, or the database or the embedding provider fails
  *
  * @returns {Promise<number>} Process exit code
  */
@@ -141,21 +144,26 @@ const main = async (): Promise<number> => {
     const ingestionService = app.get(IngestionService);
     const reports: IIngestReport[] = [];
 
-    for (const filePath of files) {
-      reports.push(
-        await ingestionService.ingest({
-          filePath,
-          workspaceId: values.workspace,
-          category: values.category,
-          title: values.title,
-          languages: values.languages?.split(',').map(language => language.trim()),
-          dryRun: values['dry-run'],
-          force: values.force
-        })
-      );
+    try {
+      for (const filePath of files) {
+        reports.push(
+          await ingestionService.ingest({
+            sourceFile: path.basename(filePath),
+            content: await readFile(filePath),
+            workspaceId: values.workspace,
+            category: values.category,
+            title: values.title,
+            languages: values.languages?.split(',').map(language => language.trim()),
+            dryRun: values['dry-run'],
+            force: values.force
+          })
+        );
+      }
+    } finally {
+      if (reports.length > 0) {
+        printReports(reports, values['show-chunks']);
+      }
     }
-
-    printReports(reports, values['show-chunks']);
 
     return reports.some(report => report.outcome === IngestOutcomeEnum.FAILED) ? 1 : 0;
   } finally {

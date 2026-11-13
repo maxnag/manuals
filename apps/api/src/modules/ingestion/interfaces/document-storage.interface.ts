@@ -1,3 +1,5 @@
+import { DocumentStatusEnum } from '@manuals/shared';
+
 import { IChunkDraft } from './chunk.interface';
 
 /**
@@ -104,6 +106,13 @@ export interface IDocumentState {
    * @var {string}
    */
   readonly file_hash: string;
+
+  /**
+   * Processing state; a document with the same chunks, all embedded, is complete even when it is not marked ready yet
+   *
+   * @var {DocumentStatusEnum}
+   */
+  readonly status: DocumentStatusEnum;
 
   /**
    * Number of chunks

@@ -1,15 +1,10 @@
-import { HttpException, Injectable, Logger } from '@nestjs/common';
+import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { ChunkTypeEnum, DocumentFormatEnum, IngestOutcomeEnum } from '@manuals/shared';
+import { ChunkTypeEnum, DocumentFormatEnum, DocumentStatusEnum, IngestOutcomeEnum } from '@manuals/shared';
 
-import {
-  INGEST_DOCUMENT_LANGUAGE_MIN_LEADER_SHARE,
-  INGEST_DOCUMENT_LANGUAGE_MIN_LETTERS,
-  INGEST_FORMAT_BY_EXTENSION
-} from '../../../constants';
+import { INGEST_FORMAT_BY_EXTENSION } from '../../../constants';
 import { sha256 } from '../../../helpers/hash.helper';
 import { countTokens } from '../../../helpers/token.helper';
 import { EnvType } from '../../config/helpers/env.helper';
@@ -18,11 +13,13 @@ import { ProviderKeyRejectedError } from '../../providers/errors/provider-key-re
 import type { IEmbeddingProvider } from '../../providers/interfaces/embedding-provider.interface';
 import { ModelRepository } from '../../providers/repositories/model.repository';
 import { WorkspaceProvidersService } from '../../providers/services/workspace-providers.service';
+import { IngestionRejectedError } from '../errors/ingestion-rejected.error';
+import { assignBlockLanguages } from '../helpers/block-language.helper';
 import { chunkBlocks } from '../helpers/chunker.helper';
 import { markdownToBlocks, plainTextToBlocks } from '../helpers/structure.helper';
 import { cleanPages } from '../helpers/text-cleaner.helper';
 import { IChunkDraft, IChunkingOptions } from '../interfaces/chunk.interface';
-import { IStoredChunk } from '../interfaces/document-storage.interface';
+import { IDocumentState, IStoredChunk } from '../interfaces/document-storage.interface';
 import { IIngestReport, IIngestRequest } from '../interfaces/ingest.interface';
 import { IParsedDocument } from '../interfaces/parsed-document.interface';
 import { ITextBlock } from '../interfaces/text-block.interface';
@@ -83,8 +80,86 @@ interface IEmbeddingTarget {
 }
 
 /**
+ * A parsed file and its structural blocks, still without languages
+ */
+interface IStructuredDocument {
+  /**
+   * What the parser read
+   *
+   * @var {IParsedDocument}
+   */
+  readonly parsed: IParsedDocument;
+
+  /**
+   * Headings, paragraphs and tables in reading order
+   *
+   * @var {ITextBlock[]}
+   */
+  readonly blocks: readonly ITextBlock[];
+}
+
+/**
+ * A file turned into chunks, before anything is embedded or stored
+ */
+interface IChunkedDocument {
+  /**
+   * Title of the document
+   *
+   * @var {string}
+   */
+  readonly title: string;
+
+  /**
+   * Category of the document
+   *
+   * @var {string}
+   */
+  readonly category: string;
+
+  /**
+   * Number of pages; null for formats without pages
+   *
+   * @var {number | null}
+   */
+  readonly pageCount: number | null;
+
+  /**
+   * The chunks
+   *
+   * @var {IChunkDraft[]}
+   */
+  readonly drafts: readonly IChunkDraft[];
+}
+
+/**
+ * A chunk with the exact text the model embeds for it
+ */
+interface IChunkInput {
+  /**
+   * The chunk
+   *
+   * @var {IChunkDraft}
+   */
+  readonly draft: IChunkDraft;
+
+  /**
+   * Text sent to the embedding model: context header + content
+   *
+   * @var {string}
+   */
+  readonly input: string;
+
+  /**
+   * sha256 of the input; the identity of the chunk across versions of the document
+   *
+   * @var {string}
+   */
+  readonly contentHash: string;
+}
+
+/**
  * Ingestion pipeline of one file: parse → clean → structure → detect languages → chunk → embed → store.
- * Shared by the CLI and, later, by the upload worker
+ * Shared by the CLI and the upload worker
  */
 @Injectable()
 export class IngestionService {
@@ -115,95 +190,116 @@ export class IngestionService {
   ) {}
 
   /**
-   * Ingests one file; never throws — a failure is reported with the FAILED outcome
+   * Ingests one file. What the user has to fix — the file, the request, the API key — is reported with the FAILED
+   * outcome and a note for the user; a failure of the database or of the embedding provider is thrown, so that
+   * the caller can retry
    *
    * @param {IIngestRequest} request
+   *
+   * @throws {Error} If the database or the embedding provider fails
    *
    * @returns {Promise<IIngestReport>}
    */
   async ingest(request: IIngestRequest): Promise<IIngestReport> {
     const startedAt = performance.now();
-    const sourceFile = path.basename(request.filePath);
 
     try {
-      return await this.ingestFile(request, sourceFile, startedAt);
+      return await this.ingestFile(request, startedAt);
     } catch (error) {
-      if (error instanceof ProviderKeyRejectedError || error instanceof HttpException) {
-        const note = error instanceof ProviderKeyRejectedError ? error.userMessage : error.message;
+      const note = this.rejectionNote(error);
 
-        this.logger.log({
-          message: 'File not ingested: the workspace has to fix its API key',
-          source_file: sourceFile,
-          reason: error.message
-        });
-
-        return this.report(sourceFile, IngestOutcomeEnum.FAILED, [], startedAt, { note });
+      if (note === null) {
+        throw error;
       }
 
-      const message = error instanceof Error ? error.message : String(error);
+      this.logger.log({
+        message: 'File not ingested',
+        source_file: request.sourceFile,
+        reason: error instanceof Error ? error.message : note
+      });
 
-      this.logger.error(`${sourceFile}: ${message}`, error instanceof Error ? error.stack : undefined);
-
-      return this.report(sourceFile, IngestOutcomeEnum.FAILED, [], startedAt, { note: message });
+      return this.report(request.sourceFile, IngestOutcomeEnum.FAILED, [], startedAt, { note });
     }
   }
 
   /**
-   * The pipeline; unchanged and duplicate files are recognised before parsing
+   * What to tell the user when the failure is theirs to fix; null for a failure of the system.
+   * A refused key gets the words written for the user, not the provider's status line
+   *
+   * @param {unknown} error
+   *
+   * @returns {string | null}
+   */
+  private rejectionNote(error: unknown): string | null {
+    if (error instanceof ProviderKeyRejectedError) {
+      return error.userMessage;
+    }
+
+    if (error instanceof IngestionRejectedError) {
+      return error.message;
+    }
+
+    if (error instanceof HttpException) {
+      const status: HttpStatus = error.getStatus();
+
+      return status < HttpStatus.INTERNAL_SERVER_ERROR ? error.message : null;
+    }
+
+    return null;
+  }
+
+  /**
+   * The pipeline; a dry run stops after chunking, duplicate files are recognized before parsing and unchanged ones
+   * before embedding
    *
    * @param {IIngestRequest} request
-   * @param {string} sourceFile
    * @param {number} startedAt
    *
-   * @throws {Error} If the file cannot be parsed, has no category, or yields no text
+   * @throws {IngestionRejectedError} If the file cannot be parsed, has no category, or yields no text
+   * @throws {Error} If the database or the embedding provider fails
    *
    * @returns {Promise<IIngestReport>}
    */
-  private async ingestFile(request: IIngestRequest, sourceFile: string, startedAt: number): Promise<IIngestReport> {
-    const content = request.content ?? (await readFile(request.filePath));
-    const fileHash = sha256(content);
-    const target = request.dryRun ? null : await this.embeddingTarget(request.workspaceId);
-    const duplicate = target === null ? null : await this.documentRepository.findDuplicate(request.workspaceId, fileHash, sourceFile);
+  private async ingestFile(request: IIngestRequest, startedAt: number): Promise<IIngestReport> {
+    const { sourceFile, workspaceId } = request;
+
+    if (request.dryRun) {
+      const { drafts } = await this.chunk(request);
+
+      return this.report(sourceFile, IngestOutcomeEnum.DRY_RUN, drafts, startedAt, { withDrafts: true });
+    }
+
+    const fileHash = sha256(request.content);
+    const target = await this.embeddingTarget(workspaceId);
+    const duplicate = await this.documentRepository.findDuplicate(workspaceId, fileHash, sourceFile);
 
     if (duplicate !== null) {
       return this.report(sourceFile, IngestOutcomeEnum.DUPLICATE, [], startedAt, { note: `same content as ${duplicate.source_file}` });
     }
 
-    const parsed = await this.parse(content, sourceFile);
-    const category = request.category ?? parsed.metadata.category;
+    const document = await this.chunk(request);
+    const { drafts } = document;
+    const inputs = this.embeddingInputs(document);
+    const state = request.force ? null : await this.documentRepository.findState(workspaceId, sourceFile, target.modelId);
 
-    if (!category) {
-      throw new Error('category is unknown: pass --category or set "category" in the frontmatter');
-    }
+    if (state !== null && this.isSameVersion(state, fileHash, inputs)) {
+      if (state.status !== DocumentStatusEnum.READY) {
+        await this.documentRepository.updateStatus(workspaceId, state.id, DocumentStatusEnum.READY);
+      }
 
-    const title = request.title ?? parsed.metadata.title ?? path.parse(sourceFile).name;
-    const drafts = chunkBlocks(this.selectLanguages(this.toBlocks(parsed), request.languages), this.chunkingOptions(), countTokens);
-
-    if (drafts.length === 0) {
-      throw new Error('no text to index: a scanned PDF, or the language filter excluded everything');
-    }
-
-    if (target === null) {
-      return this.report(sourceFile, IngestOutcomeEnum.DRY_RUN, drafts, startedAt, { withDrafts: true });
-    }
-
-    const inputs = drafts.map(draft => this.embeddingInput(`${title} (${category})`, draft));
-    const hashes = inputs.map(input => sha256(input));
-
-    if (!request.force && (await this.isUnchanged(request, sourceFile, fileHash, target.modelId, hashes))) {
       return this.report(sourceFile, IngestOutcomeEnum.UNCHANGED, drafts, startedAt, { note: 'same chunks already embedded' });
     }
 
-    const { chunks, embedded, reused } = await this.embed(request, sourceFile, target, drafts, inputs);
+    const { chunks, embedded, reused } = await this.embed(request, target, inputs);
 
     await this.documentRepository.replace({
-      workspaceId: request.workspaceId,
+      workspaceId,
       sourceFile,
-      title,
-      category,
-      languages: [...new Set(drafts.flatMap(draft => (draft.language === null ? [] : [draft.language])))],
+      title: document.title,
+      category: document.category,
+      languages: this.languagesOf(drafts),
       fileHash,
-      pageCount: parsed.pageCount,
+      pageCount: document.pageCount,
       modelId: target.modelId,
       chunks
     });
@@ -216,200 +312,88 @@ export class IngestionService {
   }
 
   /**
+   * Parses the file and splits it into chunks of one language each
+   *
+   * @param {IIngestRequest} request
+   *
+   * @throws {IngestionRejectedError} If the file cannot be parsed, has no category, or yields no text
+   *
+   * @returns {Promise<IChunkedDocument>}
+   */
+  private async chunk(request: IIngestRequest): Promise<IChunkedDocument> {
+    const { parsed, blocks } = await this.parse(request.content, request.sourceFile);
+    const category = request.category ?? parsed.metadata.category;
+
+    if (!category) {
+      throw new IngestionRejectedError('category is unknown: give one, or declare "category" in the frontmatter of the file');
+    }
+
+    const localized = assignBlockLanguages(blocks, text => this.languageDetectorService.detect(text));
+    const drafts = chunkBlocks(this.selectLanguages(localized, request.languages), this.chunkingOptions(), countTokens);
+
+    if (drafts.length === 0) {
+      throw new IngestionRejectedError('no text to index: a scanned PDF, or the language filter excluded everything');
+    }
+
+    return {
+      title: request.title ?? parsed.metadata.title ?? path.parse(request.sourceFile).name,
+      category,
+      pageCount: parsed.pageCount,
+      drafts
+    };
+  }
+
+  /**
    * Whether the stored version is the same file chunked into the same chunks, every one embedded by the active model.
    * Comparing the chunks, not only the file, catches a changed language filter, category, title or chunking settings
    *
-   * @param {IIngestRequest} request
-   * @param {string} sourceFile
+   * @param {IDocumentState} state
    * @param {string} fileHash
-   * @param {number} modelId
-   * @param {string[]} hashes
+   * @param {IChunkInput[]} inputs
    *
-   * @returns {Promise<boolean>}
+   * @returns {boolean}
    */
-  private async isUnchanged(
-    request: IIngestRequest,
-    sourceFile: string,
-    fileHash: string,
-    modelId: number,
-    hashes: readonly string[]
-  ): Promise<boolean> {
-    const state = await this.documentRepository.findState(request.workspaceId, sourceFile, modelId);
-
+  private isSameVersion(state: IDocumentState, fileHash: string, inputs: readonly IChunkInput[]): boolean {
     return (
-      state !== null &&
       state.file_hash === fileHash &&
       state.embedded_count === state.chunk_count &&
-      state.content_hashes.length === hashes.length &&
-      state.content_hashes.every((hash, index) => hash === hashes[index])
+      state.content_hashes.length === inputs.length &&
+      state.content_hashes.every((hash, index) => hash === inputs[index]?.contentHash)
     );
   }
 
   /**
-   * Parses the file by its extension
+   * Parses the file by its extension and splits the text into structural blocks
    *
    * @param {Buffer} content
    * @param {string} sourceFile
    *
-   * @throws {Error} If the extension is not supported
+   * @throws {IngestionRejectedError} If the extension is not supported or the parser cannot read the file
    *
-   * @returns {Promise<IParsedDocument>}
+   * @returns {Promise<IStructuredDocument>}
    */
-  private async parse(content: Buffer, sourceFile: string): Promise<IParsedDocument> {
+  private async parse(content: Buffer, sourceFile: string): Promise<IStructuredDocument> {
     const format = INGEST_FORMAT_BY_EXTENSION[path.extname(sourceFile).toLowerCase()];
 
-    if (format === DocumentFormatEnum.PDF) {
-      return this.pdfParserService.parse(content, sourceFile);
+    if (format === undefined) {
+      throw new IngestionRejectedError(`unsupported file type; supported: ${Object.keys(INGEST_FORMAT_BY_EXTENSION).join(', ')}`);
     }
 
-    if (format === DocumentFormatEnum.MARKDOWN) {
-      return this.markdownParserService.parse(content);
+    const isPDF = format === DocumentFormatEnum.PDF;
+    let parsed: IParsedDocument;
+
+    try {
+      parsed = isPDF ? await this.pdfParserService.parse(content, sourceFile) : this.markdownParserService.parse(content);
+    } catch (error) {
+      throw new IngestionRejectedError(`the file cannot be read: ${error instanceof Error ? error.message : String(error)}`, {
+        cause: error
+      });
     }
 
-    throw new Error(`unsupported file type; supported: ${Object.keys(INGEST_FORMAT_BY_EXTENSION).join(', ')}`);
-  }
-
-  /**
-   * Structural blocks of a parsed document with their languages. Detection on a single block is noisy for close
-   * languages (Bulgarian paragraphs read as Russian, a short Russian line as Ukrainian), so every contiguous run of
-   * blocks of one section gets one language: the letter-weighted vote of its blocks. Multilingual manuals repeat their
-   * sections per language, which makes the section the right unit
-   *
-   * @param {IParsedDocument} parsed
-   *
-   * @returns {ITextBlock[]}
-   */
-  private toBlocks(parsed: IParsedDocument): ITextBlock[] {
-    const blocks =
-      parsed.format === DocumentFormatEnum.PDF
-        ? plainTextToBlocks(cleanPages(parsed.pages), parsed.outline)
-        : markdownToBlocks(parsed.pages[0]?.text ?? '');
-    const letters = blocks.map(block => this.letterCount(block.text));
-    const raw = blocks.map(block => this.languageDetectorService.detect(block.text));
-    const documentLanguages = this.documentLanguages(raw, letters);
-    const detected = raw.map(language =>
-      language !== null && (documentLanguages.size === 0 || documentLanguages.has(language)) ? language : null
-    );
-    const voted = this.voteBySectionRun(blocks, detected, letters);
-    const fallback = this.mostCommon(detected);
-
-    return blocks.map((block, index) => ({ ...block, language: voted[index] ?? fallback }));
-  }
-
-  /**
-   * Languages the document is written in: the languages of blocks long enough to trust, each with a meaningful share
-   * of the letters of the most used one. A block in another language that does not reach that share (an English caption
-   * in a Romanian-Ukrainian manual) loses its language and takes the one of its section
-   *
-   * @param {(string | null)[]} raw Language detected for each block
-   * @param {number[]} letters Letters of each block
-   *
-   * @returns {ReadonlySet<string>}
-   */
-  private documentLanguages(raw: readonly (string | null)[], letters: readonly number[]): ReadonlySet<string> {
-    const lettersByLanguage = new Map<string, number>();
-
-    raw.forEach((language, index) => {
-      const count = letters[index] ?? 0;
-
-      if (language !== null && count >= INGEST_DOCUMENT_LANGUAGE_MIN_LETTERS) {
-        lettersByLanguage.set(language, (lettersByLanguage.get(language) ?? 0) + count);
-      }
-    });
-
-    const leaderLetters = Math.max(0, ...lettersByLanguage.values());
-
-    return new Set(
-      [...lettersByLanguage]
-        .filter(([, count]) => count >= leaderLetters * INGEST_DOCUMENT_LANGUAGE_MIN_LEADER_SHARE)
-        .map(([language]) => language)
-    );
-  }
-
-  /**
-   * One language per contiguous run of blocks with the same section: the language with the most letters in the run.
-   * A run with too little text to trust (a heading over pictures, the contents heading of the next language) takes the
-   * language of the next trusted run — a heading introduces what follows — or of the previous one at the end
-   *
-   * @param {ITextBlock[]} blocks
-   * @param {(string | null)[]} detected
-   * @param {number[]} letters
-   *
-   * @returns {(string | null)[]}
-   */
-  private voteBySectionRun(
-    blocks: readonly ITextBlock[],
-    detected: readonly (string | null)[],
-    letters: readonly number[]
-  ): (string | null)[] {
-    const runs: { start: number; end: number; language: string | null }[] = [];
-
-    for (let start = 0; start < blocks.length;) {
-      let end = start;
-
-      while (end + 1 < blocks.length && blocks[end + 1]?.section === blocks[start]?.section) {
-        end++;
-      }
-
-      const votes = new Map<string, number>();
-
-      for (let index = start; index <= end; index++) {
-        const language = detected[index];
-
-        if (language) {
-          votes.set(language, (votes.get(language) ?? 0) + Math.max(letters[index] ?? 0, 1));
-        }
-      }
-
-      const [leader, leaderLetters = 0] = [...votes].sort((a, b) => b[1] - a[1])[0] ?? [];
-
-      runs.push({ start, end, language: leader !== undefined && leaderLetters >= INGEST_DOCUMENT_LANGUAGE_MIN_LETTERS ? leader : null });
-      start = end + 1;
-    }
-
-    const languages: (string | null)[] = [];
-
-    runs.forEach((run, position) => {
-      const next = runs.slice(position + 1).find(candidate => candidate.language !== null)?.language;
-      const previous = runs.slice(0, position).findLast(candidate => candidate.language !== null)?.language;
-      const language = run.language ?? next ?? previous ?? null;
-
-      for (let index = run.start; index <= run.end; index++) {
-        languages.push(language);
-      }
-    });
-
-    return languages;
-  }
-
-  /**
-   * Number of letters in a text
-   *
-   * @param {string} text
-   *
-   * @returns {number}
-   */
-  private letterCount(text: string): number {
-    return text.match(/\p{L}/gu)?.length ?? 0;
-  }
-
-  /**
-   * Most frequent non-null value
-   *
-   * @param {(string | null)[]} values
-   *
-   * @returns {string | null}
-   */
-  private mostCommon(values: readonly (string | null)[]): string | null {
-    const counts = new Map<string, number>();
-
-    for (const value of values) {
-      if (value !== null) {
-        counts.set(value, (counts.get(value) ?? 0) + 1);
-      }
-    }
-
-    return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+    return {
+      parsed,
+      blocks: isPDF ? plainTextToBlocks(cleanPages(parsed.pages), parsed.outline) : markdownToBlocks(parsed.pages[0]?.text ?? '')
+    };
   }
 
   /**
@@ -448,51 +432,48 @@ export class IngestionService {
    * Embeds the chunks, reusing the embeddings of unchanged chunks of the stored version
    *
    * @param {IIngestRequest} request
-   * @param {string} sourceFile
    * @param {IEmbeddingTarget} target
-   * @param {IChunkDraft[]} drafts
-   * @param {string[]} inputs Embedding input of every draft
+   * @param {IChunkInput[]} inputs
+   *
+   * @throws {ProviderKeyRejectedError} If the provider refuses the API key
+   * @throws {Error} If the embedding provider or the database fails
    *
    * @returns {Promise<{ chunks: IStoredChunk[]; embedded: number; reused: number }>}
    */
   private async embed(
     request: IIngestRequest,
-    sourceFile: string,
     target: IEmbeddingTarget,
-    drafts: readonly IChunkDraft[],
-    inputs: readonly string[]
+    inputs: readonly IChunkInput[]
   ): Promise<{ chunks: IStoredChunk[]; embedded: number; reused: number }> {
-    const hashes = inputs.map(input => sha256(input));
     const cache = request.force
       ? new Map<string, number[]>()
-      : await this.documentRepository.readEmbeddingCache(request.workspaceId, sourceFile, target.modelId);
-    const missing = hashes.flatMap((hash, index) => (cache.has(hash) ? [] : [index]));
-    const fresh = await target.provider.embedDocuments(missing.map(index => inputs[index] as string));
+      : await this.documentRepository.readEmbeddingCache(request.workspaceId, request.sourceFile, target.modelId);
+    const missing = inputs.filter(({ contentHash }) => !cache.has(contentHash));
+    const fresh = await target.provider.embedDocuments(missing.map(({ input }) => input));
 
-    missing.forEach((draftIndex, position) => cache.set(hashes[draftIndex] as string, fresh[position] as number[]));
+    missing.forEach(({ contentHash }, position) => cache.set(contentHash, fresh[position] as number[]));
 
     return {
-      chunks: drafts.map((draft, index) => ({
-        ...draft,
-        contentHash: hashes[index] as string,
-        embedding: cache.get(hashes[index] as string) as number[]
-      })),
+      chunks: inputs.map(({ draft, contentHash }) => ({ ...draft, contentHash, embedding: cache.get(contentHash) as number[] })),
       embedded: missing.length,
-      reused: drafts.length - missing.length
+      reused: inputs.length - missing.length
     };
   }
 
   /**
-   * Text sent to the embedding model: a short context header (document, section) and the chunk.
+   * Text sent to the embedding model for every chunk: a short context header (document, section) and the chunk.
    * The header lets a chunk that only says "press Stop for 5 s" still match "how to reset the oven"
    *
-   * @param {string} documentLabel
-   * @param {IChunkDraft} draft
+   * @param {IChunkedDocument} document
    *
-   * @returns {string}
+   * @returns {IChunkInput[]}
    */
-  private embeddingInput(documentLabel: string, draft: IChunkDraft): string {
-    return `Document: ${documentLabel}\nSection: ${draft.section ?? '—'}\n\n${draft.content}`;
+  private embeddingInputs(document: IChunkedDocument): IChunkInput[] {
+    return document.drafts.map(draft => {
+      const input = `Document: ${document.title} (${document.category})\nSection: ${draft.section ?? '—'}\n\n${draft.content}`;
+
+      return { draft, input, contentHash: sha256(input) };
+    });
   }
 
   /**
@@ -507,6 +488,17 @@ export class IngestionService {
       sectionMinTokens: this.configService.get('CHUNK_SECTION_MIN_TOKENS', { infer: true }),
       minTokens: this.configService.get('CHUNK_MIN_TOKENS', { infer: true })
     };
+  }
+
+  /**
+   * Languages of the chunks, in order of appearance
+   *
+   * @param {IChunkDraft[]} drafts
+   *
+   * @returns {string[]}
+   */
+  private languagesOf(drafts: readonly IChunkDraft[]): string[] {
+    return [...new Set(drafts.flatMap(draft => (draft.language === null ? [] : [draft.language])))];
   }
 
   /**
@@ -539,7 +531,7 @@ export class IngestionService {
         avg: tokens.length > 0 ? Math.round(tokens.reduce((sum, value) => sum + value, 0) / tokens.length) : 0,
         max: tokens.length > 0 ? Math.max(...tokens) : 0
       },
-      languages: [...new Set(drafts.flatMap(draft => (draft.language === null ? [] : [draft.language])))],
+      languages: this.languagesOf(drafts),
       embedded: extras.embedded ?? 0,
       reused: extras.reused ?? 0,
       durationMs: Math.round(performance.now() - startedAt),
