@@ -87,6 +87,49 @@ export class DocumentRepository {
   }
 
   /**
+   * Workspaces that have a document in the given state. A maintenance query over all workspaces: it returns ids only,
+   * no document of any workspace
+   *
+   * @param {DocumentStatusEnum} status
+   *
+   * @returns {Promise<string[]>}
+   */
+  async findWorkspaceIdsByStatus(status: DocumentStatusEnum): Promise<string[]> {
+    const { rows } = await this.databaseService.query<{ workspace_id: string }>(
+      'SELECT DISTINCT workspace_id FROM documents WHERE status = $1 ORDER BY workspace_id',
+      [status]
+    );
+
+    return rows.map(row => row.workspace_id);
+  }
+
+  /**
+   * How many ready documents of the workspace have a chunk the model has not embedded: the search with that model
+   * does not see such a chunk
+   *
+   * @param {string} workspaceId
+   * @param {number} modelId
+   *
+   * @returns {Promise<number>}
+   */
+  async countUnembedded(workspaceId: string, modelId: number): Promise<number> {
+    const { rows } = await this.databaseService.query<{ count: number }>(
+      `SELECT count(*)::int AS count
+       FROM documents d
+       WHERE d.workspace_id = $1 AND d.status = $2
+         AND EXISTS (
+           SELECT 1
+           FROM chunks c
+           LEFT JOIN chunk_embeddings e ON e.chunk_id = c.id AND e.model_id = $3
+           WHERE c.document_id = d.id AND e.chunk_id IS NULL
+         )`,
+      [workspaceId, DocumentStatusEnum.READY, modelId]
+    );
+
+    return rows[0]?.count ?? 0;
+  }
+
+  /**
    * Another document of the workspace with the same file content
    *
    * @param {string} workspaceId

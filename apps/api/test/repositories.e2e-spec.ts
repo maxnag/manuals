@@ -2,7 +2,7 @@ import { createMock } from '@golevelup/ts-jest';
 import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
 
-import { ChunkTypeEnum } from '@manuals/shared';
+import { ChunkTypeEnum, DocumentStatusEnum } from '@manuals/shared';
 
 import { DEFAULT_WORKSPACE_ID } from '../src/constants';
 import { DatabaseService } from '../src/modules/database/services/database.service';
@@ -202,6 +202,78 @@ describe('Ingestion repositories (e2e, rag_test)', () => {
       await expect(documentRepository.findState(DEFAULT_WORKSPACE_ID, 'oven.md', modelId)).resolves.toMatchObject({
         file_hash: 'file-hash-1',
         chunk_count: 2
+      });
+    });
+
+    describe('countUnembedded()', () => {
+      it('counts nothing when every chunk of a ready document has a vector of the model', async () => {
+        await documentRepository.replace(replacement());
+
+        await expect(documentRepository.countUnembedded(DEFAULT_WORKSPACE_ID, modelId)).resolves.toBe(0);
+      });
+
+      it('counts a ready document that has no vector of another model', async () => {
+        const otherModelId = await modelRepository.ensureEmbeddingModel('ollama', 'other', 3);
+
+        await documentRepository.replace(replacement());
+
+        await expect(documentRepository.countUnembedded(DEFAULT_WORKSPACE_ID, otherModelId)).resolves.toBe(1);
+      });
+
+      it('counts a document once when only one of its chunks lacks the vector', async () => {
+        await documentRepository.replace(replacement({ chunks: [chunk(0), chunk(1), chunk(2)] }));
+        await databaseService.query(
+          `DELETE FROM chunk_embeddings WHERE chunk_id = (SELECT id FROM chunks WHERE content_hash = 'hash-1') AND model_id = $1`,
+          [modelId]
+        );
+        await documentRepository.replace(replacement({ sourceFile: 'washer.md', fileHash: 'file-hash-w' }));
+
+        await expect(documentRepository.countUnembedded(DEFAULT_WORKSPACE_ID, modelId)).resolves.toBe(1);
+      });
+
+      it('does not count a document that is not ready: it is being processed or has failed', async () => {
+        const otherModelId = await modelRepository.ensureEmbeddingModel('ollama', 'other', 3);
+        const documentId = await documentRepository.replace(replacement());
+
+        await documentRepository.updateStatus(DEFAULT_WORKSPACE_ID, documentId, DocumentStatusEnum.FAILED, 'broken');
+
+        await expect(documentRepository.countUnembedded(DEFAULT_WORKSPACE_ID, otherModelId)).resolves.toBe(0);
+      });
+
+      it('never counts documents of another workspace', async () => {
+        const otherModelId = await modelRepository.ensureEmbeddingModel('ollama', 'other', 3);
+
+        await documentRepository.replace(replacement({ workspaceId: OTHER_WORKSPACE_ID }));
+
+        await expect(documentRepository.countUnembedded(DEFAULT_WORKSPACE_ID, otherModelId)).resolves.toBe(0);
+        await expect(documentRepository.countUnembedded(OTHER_WORKSPACE_ID, otherModelId)).resolves.toBe(1);
+      });
+    });
+
+    describe('findWorkspaceIdsByStatus()', () => {
+      it('returns each workspace with a document in the state once', async () => {
+        await documentRepository.replace(replacement());
+        await documentRepository.replace(replacement({ sourceFile: 'washer.md', fileHash: 'file-hash-w' }));
+        await documentRepository.replace(replacement({ workspaceId: OTHER_WORKSPACE_ID }));
+
+        await expect(documentRepository.findWorkspaceIdsByStatus(DocumentStatusEnum.READY)).resolves.toEqual([
+          DEFAULT_WORKSPACE_ID,
+          OTHER_WORKSPACE_ID
+        ]);
+      });
+
+      it('leaves out a workspace whose documents are all in another state', async () => {
+        const documentId = await documentRepository.replace(replacement({ workspaceId: OTHER_WORKSPACE_ID }));
+
+        await documentRepository.replace(replacement());
+        await documentRepository.updateStatus(OTHER_WORKSPACE_ID, documentId, DocumentStatusEnum.FAILED, 'broken');
+
+        await expect(documentRepository.findWorkspaceIdsByStatus(DocumentStatusEnum.READY)).resolves.toEqual([DEFAULT_WORKSPACE_ID]);
+        await expect(documentRepository.findWorkspaceIdsByStatus(DocumentStatusEnum.FAILED)).resolves.toEqual([OTHER_WORKSPACE_ID]);
+      });
+
+      it('returns nothing when no document is in the state', async () => {
+        await expect(documentRepository.findWorkspaceIdsByStatus(DocumentStatusEnum.READY)).resolves.toEqual([]);
       });
     });
   });

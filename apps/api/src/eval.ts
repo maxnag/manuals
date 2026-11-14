@@ -14,7 +14,7 @@ import {
 import { fromCaller, withoutSeparator } from './helpers/cli.helper';
 import { calibrateThreshold, summarize } from './modules/eval/helpers/eval-metrics.helper';
 import { parseEvalSet } from './modules/eval/helpers/eval-set.helper';
-import { IEvalCaseResult, IEvalConfig, IEvalRate } from './modules/eval/interfaces/eval.interface';
+import { IEvalCaseResult, IEvalConfig, IEvalRate, IEvalRetrievedPassage } from './modules/eval/interfaces/eval.interface';
 import { EvalService } from './modules/eval/services/eval.service';
 
 /**
@@ -75,6 +75,31 @@ const rowOf = (result: IEvalCaseResult): Record<string, string | number> => ({
   note: [...result.missing.map(fragment => `-${fragment}`), ...result.forbidden.map(fragment => `+${fragment}`)].join(' '),
   s: result.latencyMs === null ? '' : (result.latencyMs / 1000).toFixed(1),
   ok: mark(result.passed)
+});
+
+/**
+ * Whether the search of a question deserves a look: its relevant passage is missing from the top-k or is not the first
+ *
+ * @param {IEvalCaseResult} result
+ *
+ * @returns {boolean}
+ */
+const missed = (result: IEvalCaseResult): boolean => result.hasRelevant && result.relevantRank !== 1;
+
+/**
+ * One table row of a retrieved chunk
+ *
+ * @param {IEvalRetrievedPassage} passage
+ *
+ * @returns {Record<string, string | number>}
+ */
+const passageRowOf = (passage: IEvalRetrievedPassage): Record<string, string | number> => ({
+  relevant: mark(passage.relevant),
+  score: passage.score.toFixed(3),
+  lang: passage.language ?? '',
+  page: passage.page ?? '',
+  section: passage.section ?? '',
+  source: passage.source
 });
 
 /**
@@ -141,6 +166,12 @@ const main = async (): Promise<number> => {
     const calibration = calibrateThreshold(results, EVAL_CALIBRATION_THRESHOLDS);
 
     console.table(results.map(rowOf));
+
+    for (const result of results.filter(missed)) {
+      console.log(`${result.id}: top-${result.retrieved.length} without the relevant passage in the first place`);
+      console.table(result.retrieved.map(passageRowOf));
+    }
+
     console.table({
       'hit@k': percent(summary.hitAtK),
       MRR: summary.mrr?.toFixed(3) ?? '—',

@@ -89,7 +89,7 @@ services:
       # The server's own providers serve only the workspace of the CLI tools, which production does not run; the
       # configuration check still requires them. The embedding model is the one of the model catalog.
       EMBEDDING_PROVIDER: openai
-      EMBEDDING_MODEL: text-embedding-3-small
+      EMBEDDING_MODEL: text-embedding-3-large
       EMBEDDING_DIMS: '1536'
       CHAT_PROVIDERS: openai
       OPENAI_CHAT_MODEL: gpt-6-luna

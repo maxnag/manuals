@@ -127,6 +127,53 @@ export interface IEvalOptions {
 }
 
 /**
+ * A chunk of the top-k as the eval reports it: where it lies and how close it is, without its text
+ */
+export interface IEvalRetrievedPassage {
+  /**
+   * File name of the manual
+   *
+   * @var {string}
+   */
+  readonly source: string;
+
+  /**
+   * Section path of the chunk
+   *
+   * @var {string | null}
+   */
+  readonly section: string | null;
+
+  /**
+   * First PDF page; null for formats without pages
+   *
+   * @var {number | null}
+   */
+  readonly page: number | null;
+
+  /**
+   * ISO 639-1 language of the chunk
+   *
+   * @var {string | null}
+   */
+  readonly language: string | null;
+
+  /**
+   * Cosine similarity to the question, the best over its translations
+   *
+   * @var {number}
+   */
+  readonly score: number;
+
+  /**
+   * Whether the chunk lies in a relevant passage of the question
+   *
+   * @var {boolean}
+   */
+  readonly relevant: boolean;
+}
+
+/**
  * Outcome of one eval question
  */
 export interface IEvalCaseResult {
@@ -171,6 +218,13 @@ export interface IEvalCaseResult {
    * @var {boolean}
    */
   readonly hasRelevant: boolean;
+
+  /**
+   * Top-k of the search in its final order: shows what outranks the relevant passage
+   *
+   * @var {IEvalRetrievedPassage[]}
+   */
+  readonly retrieved: readonly IEvalRetrievedPassage[];
 
   /**
    * Behaviour of the answer; null in a retrieval-only run

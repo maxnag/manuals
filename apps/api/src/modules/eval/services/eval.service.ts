@@ -14,6 +14,7 @@ import {
   filterFragments,
   findRelevantRank,
   isNotFoundGuardrail,
+  matchesPassage,
   stripCitations
 } from '../helpers/eval-metrics.helper';
 import { IEvalCase, IEvalCaseResult, IEvalConfig, IEvalOptions } from '../interfaces/eval.interface';
@@ -85,7 +86,15 @@ export class EvalService {
       expectedBehavior: evalCase.expected.behavior,
       maxScore,
       relevantRank: findRelevantRank(chunks, evalCase.expected.relevant),
-      hasRelevant: evalCase.expected.relevant.length > 0
+      hasRelevant: evalCase.expected.relevant.length > 0,
+      retrieved: chunks.map(chunk => ({
+        source: chunk.sourceFile,
+        section: chunk.section,
+        page: chunk.pageFrom,
+        language: chunk.language,
+        score: chunk.score,
+        relevant: evalCase.expected.relevant.some(passage => matchesPassage(chunk.sourceFile, chunk.section, passage))
+      }))
     };
 
     if (options.retrievalOnly) {

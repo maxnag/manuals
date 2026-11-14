@@ -13,7 +13,7 @@ import { ProviderKeyCipherService } from '../src/modules/providers/services/prov
 
 const DATABASE_URL_TEST = process.env.DATABASE_URL_TEST ?? 'postgres://rag:rag@localhost:5432/rag_test';
 const API_KEY = 'sk-proj-0123456789abcdefghij';
-const EMBEDDING_MODEL = 'text-embedding-3-small';
+const EMBEDDING_MODEL = 'text-embedding-3-large';
 
 describe('Provider keys and catalog (e2e, rag_test)', () => {
   let moduleFixture: TestingModule;
@@ -95,7 +95,7 @@ describe('Provider keys and catalog (e2e, rag_test)', () => {
       expect(others).toEqual([]);
       expect(openai).toMatchObject({
         code: 'openai',
-        embeddingModel: { model: EMBEDDING_MODEL, dims: 1536, priceInput: 0.02 },
+        embeddingModel: { model: EMBEDDING_MODEL, dims: 1536, priceInput: 0.13 },
         chatModels: [
           { model: 'gpt-5-nano', isDefault: false, priceInput: 0.05, priceOutput: 0.4 },
           { model: 'gpt-6-luna', isDefault: true, priceInput: 0.1, priceCachedInput: 0.01, priceOutput: 0.5 },

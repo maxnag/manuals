@@ -33,7 +33,7 @@ import { SettingsService } from '../src/modules/settings/services/settings.servi
 const DATABASE_URL_TEST = process.env.DATABASE_URL_TEST ?? 'postgres://rag:rag@localhost:5432/rag_test';
 const JWT_SECRET = 'an-e2e-secret-of-at-least-thirty-two-characters';
 const API_KEY = 'sk-proj-0123456789abcdefghij';
-const EMBEDDING_MODEL = 'text-embedding-3-small';
+const EMBEDDING_MODEL = 'text-embedding-3-large';
 
 const config: Record<string, unknown> = {
   DATABASE_URL: DATABASE_URL_TEST,

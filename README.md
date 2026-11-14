@@ -256,6 +256,11 @@ Internet ─443/80─▶ Caddy (HTTPS, Let's Encrypt) ─▶ web (Next.js) ─�
 - Migrations run in a one-off `migrate` container before the API starts.
 - Uploaded manuals live in a plain directory of the server, `/opt/manuals/data/uploads`, mounted into the API container.
 - Users pay with their own OpenAI key (`PROVIDER_ENV_FALLBACK=false`); logs go to Grafana Cloud over OTLP.
+- A release may replace the embedding model users index with (the default embedding model of a provider in the
+  model catalog). Vectors of one model are not searched with another, so on start the API finds the workspaces whose
+  manuals lack vectors of their current model and queues those manuals again: each one is re-read from its stored
+  file and embedded with the API key of its own workspace. Until a manual is processed it is not searched; a manual
+  whose key no longer works ends up `failed` and has to be uploaded again.
 
 ### Settings: the GitHub environment `production`
 
