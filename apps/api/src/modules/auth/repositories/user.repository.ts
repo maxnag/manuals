@@ -48,12 +48,19 @@ interface IUserRow {
    * @var {string}
    */
   readonly workspace_id: string;
+
+  /**
+   * Version every session token of the user must carry
+   *
+   * @var {number}
+   */
+  readonly session_version: number;
 }
 
 /**
  * Columns of IUserRow, for every query that reads a user
  */
-const USER_COLUMNS = 'u.id, u.email, u.first_name, u.last_name, u.password_hash, w.id AS workspace_id';
+const USER_COLUMNS = 'u.id, u.email, u.first_name, u.last_name, u.password_hash, u.session_version, w.id AS workspace_id';
 
 /**
  * Maps a row to the record
@@ -68,7 +75,8 @@ const toRecord = (row: IUserRow): IUserRecord => ({
   firstName: row.first_name,
   lastName: row.last_name,
   passwordHash: row.password_hash,
-  workspaceId: row.workspace_id
+  workspaceId: row.workspace_id,
+  sessionVersion: row.session_version
 });
 
 /**
@@ -104,7 +112,7 @@ export class UserRepository {
 
       const workspace = await client.query<{ id: string }>('INSERT INTO workspaces (user_id) VALUES ($1) RETURNING id', [id]);
 
-      return { ...user, id, workspaceId: workspace.rows[0]?.id as string };
+      return { ...user, id, workspaceId: workspace.rows[0]?.id as string, sessionVersion: 0 };
     });
   }
 

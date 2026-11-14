@@ -1,4 +1,4 @@
-import { login, logout, register } from './auth-api';
+import { login, logout, register, requestPasswordReset, resetPassword } from './auth-api';
 import { request } from './request';
 import { RequestError } from './request-error';
 
@@ -36,6 +36,27 @@ describe('client auth-api (unit)', () => {
 
     await expect(logout()).resolves.toBeUndefined();
     expect(request).toHaveBeenCalledWith('auth/logout', { method: 'POST' });
+  });
+
+  it('requestPasswordReset posts the email to auth/forgot-password and gives nothing back', async () => {
+    jest.mocked(request).mockResolvedValue(undefined);
+
+    await expect(requestPasswordReset({ email: 'jane@example.com' })).resolves.toBeUndefined();
+    expect(request).toHaveBeenCalledWith('auth/forgot-password', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{"email":"jane@example.com"}'
+    });
+  });
+
+  it('resetPassword posts the token and the new password to auth/reset-password and returns the user', async () => {
+    jest.mocked(request).mockResolvedValue(USER);
+
+    await expect(resetPassword({ token: 'reset-token', password: 'a new password' })).resolves.toEqual(USER);
+    expect(request).toHaveBeenCalledWith(
+      'auth/reset-password',
+      expect.objectContaining({ method: 'POST', body: '{"token":"reset-token","password":"a new password"}' })
+    );
   });
 
   it('passes a refusal on with its status', async () => {

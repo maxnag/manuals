@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 
 import { AUTH_EMAIL_MAX_LENGTH, AUTH_NAME_MAX_LENGTH, AUTH_PASSWORD_MAX_LENGTH, AUTH_PASSWORD_MIN_LENGTH } from '@manuals/shared';
 
-import { AUTH_LOGIN_PATH, AUTH_REGISTER_PATH } from '../constants';
+import { AUTH_FORGOT_PASSWORD_PATH, AUTH_LOGIN_PATH, AUTH_REGISTER_PATH } from '../constants';
 import { useAuthForm } from '../hooks/use-auth-form';
 import type { AuthModeType } from '../interfaces/auth-form.interface';
 import { FormField } from './form-field';
@@ -24,7 +24,7 @@ interface IAuthFormProps {
 
 /**
  * Sign-in and registration form with its own validation instead of the browser's bubbles; registration asks for the
- * password twice against typos. State, validation and sending live in useAuthForm
+ * password twice against typos, sign-in links to the password reset. State, validation and sending live in useAuthForm
  *
  * @param {IAuthFormProps} props
  *
@@ -56,6 +56,13 @@ export const AuthForm = ({ mode }: IAuthFormProps): ReactNode => {
           hint={isRegister ? `At least ${AUTH_PASSWORD_MIN_LENGTH} characters` : undefined}
           {...field('password')}
         />
+        {!isRegister && (
+          <p className="-mt-1 text-right text-xs">
+            <Link href={AUTH_FORGOT_PASSWORD_PATH} className="text-zinc-500 underline hover:text-zinc-900 dark:hover:text-zinc-100">
+              Forgot password?
+            </Link>
+          </p>
+        )}
         {isRegister && (
           <FormField
             label="Repeat password"

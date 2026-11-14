@@ -71,6 +71,16 @@ services:
       DATABASE_URL: postgres://rag:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is not set}@postgres:5432/rag
       REDIS_URL: redis://redis:6379
       AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?AUTH_JWT_SECRET is not set}
+      # Password reset emails: links point to the public address of the site.
+      WEB_URL: https://${DOMAIN:?DOMAIN is not set}
+      SMTP_HOST: ${SMTP_HOST:?SMTP_HOST is not set}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      # Never sends the SMTP password unencrypted: a server that does not offer STARTTLS is refused.
+      SMTP_REQUIRE_TLS: 'true'
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:?MAIL_FROM is not set}
       STORAGE_DRIVER: local
       STORAGE_LOCAL_DIRECTORY: /data/uploads
       # Users pay with their own OpenAI key; the keys are encrypted with this master key.

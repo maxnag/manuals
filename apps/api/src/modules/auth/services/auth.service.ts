@@ -1,21 +1,22 @@
-import { ConflictException, HttpException, HttpStatus, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  HttpException,
+  HttpStatus,
+  Injectable,
+  Logger,
+  UnauthorizedException
+} from '@nestjs/common';
 
-import { APIErrorCodeEnum, IAuthResponse, ILoginRequest, IRegisterRequest, IUser } from '@manuals/shared';
+import { APIErrorCodeEnum, IAuthResponse, ILoginRequest, IRegisterRequest, IResetPasswordRequest, IUser } from '@manuals/shared';
 
 import { SessionService } from '../../session/services/session.service';
+import { normalizeEmail } from '../helpers/email.helper';
 import { IUserRecord } from '../interfaces/user.interface';
 import { UserRepository } from '../repositories/user.repository';
 import { LoginThrottleService } from './login-throttle.service';
+import { PasswordResetService } from './password-reset.service';
 import { PasswordService } from './password.service';
-
-/**
- * Lower-cased, trimmed email: the sign-in name, so that "Jane@Example.com " is the same account as "jane@example.com"
- *
- * @param {string} email
- *
- * @returns {string}
- */
-const normalizeEmail = (email: string): string => email.trim().toLowerCase();
 
 /**
  * The public part of a user record
@@ -33,7 +34,8 @@ const toUser = (user: IUserRecord): IUser => ({
 });
 
 /**
- * Accounts: registration, sign-in, token renewal. Each user owns one workspace, and every token is scoped to it
+ * Accounts: registration, sign-in, token renewal, password reset. Each user owns one workspace, and every token is
+ * scoped to it
  */
 @Injectable()
 export class AuthService {
@@ -48,12 +50,14 @@ export class AuthService {
    * @param {SessionService} sessionService
    * @param {PasswordService} passwordService
    * @param {LoginThrottleService} loginThrottleService
+   * @param {PasswordResetService} passwordResetService
    * @param {UserRepository} userRepository
    */
   constructor(
     private readonly sessionService: SessionService,
     private readonly passwordService: PasswordService,
     private readonly loginThrottleService: LoginThrottleService,
+    private readonly passwordResetService: PasswordResetService,
     private readonly userRepository: UserRepository
   ) {}
 
@@ -149,6 +153,37 @@ export class AuthService {
   }
 
   /**
+   * Sets a new password by a reset link and signs the user in; every session issued before stops working, and the
+   * sign-in lockout of the email is lifted: whoever has the link owns the mailbox
+   *
+   * @param {IResetPasswordRequest} request
+   *
+   * @throws {BadRequestException} If the link is unknown, expired or already used
+   *
+   * @returns {Promise<IAuthResponse>}
+   */
+  async resetPassword(request: IResetPasswordRequest): Promise<IAuthResponse> {
+    const userId = await this.passwordResetService.redeem(request.token, await this.passwordService.hash(request.password));
+
+    if (userId === null) {
+      this.logger.log('Password reset refused: the link is unknown, expired or already used');
+
+      throw new BadRequestException({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: APIErrorCodeEnum.INVALID_RESET_TOKEN,
+        message: 'This reset link is invalid or has expired: request a new one'
+      });
+    }
+
+    const user = await this.findUser(userId);
+
+    await this.loginThrottleService.reset(user.email);
+    this.logger.log({ message: 'Password reset', user_id: user.id });
+
+    return this.signIn(user);
+  }
+
+  /**
    * The signed-in user
    *
    * @param {string} userId
@@ -192,7 +227,7 @@ export class AuthService {
    * @returns {Promise<IAuthResponse>}
    */
   private async signIn(user: IUserRecord): Promise<IAuthResponse> {
-    const { token, expiresAt } = await this.sessionService.issue(user.id, user.workspaceId);
+    const { token, expiresAt } = await this.sessionService.issue(user.id, user.workspaceId, user.sessionVersion);
 
     return { token, expires_at: expiresAt, user: toUser(user) };
   }

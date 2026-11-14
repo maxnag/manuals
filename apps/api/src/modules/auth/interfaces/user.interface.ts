@@ -43,9 +43,16 @@ export interface IUserRecord {
    * @var {string}
    */
   readonly workspaceId: string;
+
+  /**
+   * Version every session token of the user must carry; a password reset raises it
+   *
+   * @var {number}
+   */
+  readonly sessionVersion: number;
 }
 
 /**
  * A user to create: the account fields, already normalized, and the hash of the password
  */
-export type NewUserType = Omit<IUserRecord, 'id' | 'workspaceId'>;
+export type NewUserType = Omit<IUserRecord, 'id' | 'workspaceId' | 'sessionVersion'>;

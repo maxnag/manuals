@@ -104,7 +104,8 @@ openssl rand -base64 48              # paste the output into AUTH_JWT_SECRET
 | Ports | `POSTGRES_PORT` + port in `DATABASE_URL`, `DATABASE_URL_TEST` | When 5432 is taken — both must match |
 | | `REDIS_PORT` + port in `REDIS_URL` | When 6579 is taken — both must match |
 | | `API_PORT` + port in `API_URL` | When 3001 is taken — both must match |
-| | `WEB_PORT` | When 3002 is taken |
+| | `WEB_PORT` + `WEB_URL` | When 3002 is taken — both must match: `WEB_URL` is where links in emails point |
+| Mail | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_REQUIRE_TLS`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM` | Only to send real emails in development; by default they go to Mailpit |
 | Logs | `LOG_LEVEL`, `OTEL_EXPORTER_OTLP_ENDPOINT` | To send logs to Loki or Grafana Cloud, see [Logs](#logs) |
 
 The rest has working defaults. The API validates the configuration at startup and refuses to start with a list of
@@ -128,7 +129,7 @@ Without a native Ollama (Linux, Windows): `docker compose --profile ollama up -d
 ### 4. Start the infrastructure and create the schema
 
 ```bash
-docker compose up -d --wait          # PostgreSQL + pgvector, Redis, Loki + Grafana for logs (ports from .env)
+docker compose up -d --wait          # PostgreSQL + pgvector, Redis, Loki + Grafana for logs, Mailpit (ports from .env)
 pnpm db:migrate
 ```
 
@@ -145,6 +146,7 @@ pnpm dev                             # API + web
 | Swagger UI | http://localhost:3001/api/docs |
 | Health check | http://localhost:3001/api/health — the state of PostgreSQL, Redis and Ollama |
 | Logs (Grafana) | http://localhost:3003 (`GRAFANA_PORT`) — dashboard **Manuals: logs** |
+| Emails (Mailpit) | http://localhost:8025 (`MAILPIT_UI_PORT`) — every email the API sends, e.g. password reset links |
 
 `pnpm dev:api` and `pnpm dev:web` start one of them.
 
@@ -188,11 +190,20 @@ The same endpoints can be tried in Swagger UI.
 | `POST /api/auth/login` | `401 invalid_credentials` for an unknown email or a wrong password alike; after 10 failures an email is locked for 15 minutes (`429 too_many_attempts`) |
 | `POST /api/auth/refresh` | Exchanges a still valid token for a new one; an expired token cannot be renewed |
 | `GET /api/auth/me` | The signed-in user and their `workspace_id` |
+| `POST /api/auth/forgot-password` | Emails a reset link; always `202`, whether the email has an account or not, at most one email per address per minute |
+| `POST /api/auth/reset-password` | Sets a new password with the token of the link and signs in; `400 invalid_reset_token` for an unknown, expired or used link |
 
 The token is a stateless JWT (HS256). The web app keeps it in an httpOnly cookie that outlives the browser, and renews
 it on a page visit once half of its lifetime has passed, so an active user is never signed out. Signing out removes
-the cookie; the token itself stays valid until it expires. Not built: email confirmation and password reset (they
-need outgoing mail).
+the cookie; the token itself stays valid until it expires.
+
+A password reset link works once, for 60 minutes, and a newer one replaces it. The database keeps only the sha256 of
+its token: a copy of the table resets nothing. The token travels in the fragment of the link
+(`/reset-password#token=…`), which browsers never send to a server, so it stays out of access logs. The answer to a
+request comes before the email is sent, so neither the answer nor its timing tells whether an account exists. A reset
+signs out every device: each token carries the session version of its account, which the reset raises, and the check
+of a token already reads the account. Emails go out over SMTP, so any provider works; in development Mailpit catches
+them. Not built: email confirmation.
 
 ## Logs
 
@@ -218,6 +229,7 @@ stdout.
 One server with Docker Compose; a version tag deploys it. A release raises the version and tags it:
 
 ```bash
+pnpm release --dry-run    # prints the next version and every reason the release would stop; changes nothing
 pnpm release              # on a clean main: patch +1 in every package.json, commit "chore(release): v1.2.4", tag v1.2.4
 git push --follow-tags    # pushes the commit and the tag: the tag deploys
 ```
@@ -270,6 +282,12 @@ gh api -X POST 'repos/{owner}/{repo}/environments/production/deployment-branch-p
 | `OTEL_EXPORTER_OTLP_HEADERS` | secret | `Authorization=Basic <base64 of instanceId:token>` |
 | `POSTGRES_PASSWORD` | secret | `openssl rand -hex 24` (hex: it goes into a connection URL) |
 | `AUTH_JWT_SECRET` | secret | `openssl rand -base64 48` |
+| `SMTP_HOST` | variable | SMTP server of the mail provider, e.g. `smtp-relay.brevo.com` |
+| `SMTP_PORT` | variable | optional, default `587` (STARTTLS); `465` together with `SMTP_SECURE=true` |
+| `SMTP_SECURE` | variable | optional, default `false`; `true` for TLS from the first byte (port 465). On port 587 the connection must still be upgraded with STARTTLS: production always requires it, so the password never travels unencrypted |
+| `SMTP_USER` | variable | login of the SMTP server |
+| `SMTP_PASSWORD` | secret | password or API key of the SMTP server |
+| `MAIL_FROM` | variable | sender, e.g. `Manuals <no-reply@manuals.example.com>`; its domain must be verified at the provider (SPF, DKIM) |
 | `PROVIDER_KEY_ENCRYPTION_KEYS` | secret | `1:` + `openssl rand -base64 32` — **keep a copy in a password manager**: GitHub never shows a secret again, and without this key the API keys users saved cannot be decrypted |
 
 Set them with `gh variable set NAME --env production --body '…'` and `gh secret set NAME --env production`. A value
@@ -342,7 +360,7 @@ pnpm test:e2e             # API end-to-end tests on the rag_test database (pnpm 
 pnpm typecheck && pnpm lint && pnpm prettier
 pnpm eval                 # answer quality on eval/fixtures.json; --retrieval-only for search metrics in seconds
 pnpm ingest -- --help     # index manuals from the command line
-pnpm release              # raise the patch version of every package.json, commit and tag it (Deployment)
+pnpm release              # raise the patch version of every package.json, commit and tag it (Deployment); --dry-run to preview
 ```
 
 ```
@@ -357,7 +375,7 @@ eval/         eval questions
 
 ## What's next
 
-- Email confirmation and password reset, shared workspaces
+- Email confirmation, shared workspaces
 - Hybrid search (PostgreSQL full-text + vectors) and a reranker, for codes that embeddings blur (`E-3` vs `E-5`)
 - Figures in PDFs described by a vision model, so control panels and labels become searchable
 - Follow-up questions with conversation history, streamed answers

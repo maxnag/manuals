@@ -75,6 +75,14 @@ services:
       - grafanadata:/var/lib/grafana
     depends_on: [loki]
 
+  # Catches every email of the API (password reset links): SMTP on 1025, web UI at http://localhost:8025.
+  # Nothing is relayed to real mailboxes, so any address can be tried.
+  mailpit:
+    image: axllent/mailpit:v1.32.0
+    ports:
+      - '127.0.0.1:${MAILPIT_SMTP_PORT:-1025}:1025'
+      - '127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025'
+
 volumes:
   pgdata: {}
   redisdata: {}

@@ -6,14 +6,21 @@ import {
   AUTH_NAME_MAX_LENGTH,
   AUTH_PASSWORD_MAX_LENGTH,
   AUTH_PASSWORD_MIN_LENGTH,
+  IForgotPasswordRequest,
   ILoginRequest,
-  IRegisterRequest
+  IRegisterRequest,
+  IResetPasswordRequest
 } from '@manuals/shared';
 
 /**
  * A name must have at least one visible character; any script, hyphens and apostrophes are fine
  */
 const VISIBLE_CHARACTER = /\S/;
+
+/**
+ * A reset token as the API issues it: base64url, far shorter than the limit; anything else cannot be a link of ours
+ */
+const RESET_TOKEN = /^[\w-]{1,128}$/;
 
 /**
  * Body of POST /api/auth/login
@@ -89,4 +96,48 @@ export class RegisterDTO implements IRegisterRequest {
   @Length(1, AUTH_NAME_MAX_LENGTH)
   @Matches(VISIBLE_CHARACTER, { message: 'last_name must not be blank' })
   readonly last_name!: string;
+}
+
+/**
+ * Body of POST /api/auth/forgot-password
+ */
+export class ForgotPasswordDTO implements IForgotPasswordRequest {
+  /**
+   * Email of the account
+   *
+   * @var {string}
+   */
+  @ApiProperty({ description: 'Email of the account; case does not matter', example: 'jane@example.com' })
+  @IsEmail()
+  @MaxLength(AUTH_EMAIL_MAX_LENGTH)
+  readonly email!: string;
+}
+
+/**
+ * Body of POST /api/auth/reset-password
+ */
+export class ResetPasswordDTO implements IResetPasswordRequest {
+  /**
+   * Token of the reset link
+   *
+   * @var {string}
+   */
+  @ApiProperty({ description: 'Token from the reset link (the part after `#token=`)', example: 'q3Jw…' })
+  @IsString()
+  @Matches(RESET_TOKEN, { message: 'token is not a reset token' })
+  readonly token!: string;
+
+  /**
+   * The new password
+   *
+   * @var {string}
+   */
+  @ApiProperty({
+    description: `${AUTH_PASSWORD_MIN_LENGTH}–${AUTH_PASSWORD_MAX_LENGTH} characters`,
+    example: 'correct horse battery staple'
+  })
+  @IsString()
+  @MinLength(AUTH_PASSWORD_MIN_LENGTH)
+  @MaxLength(AUTH_PASSWORD_MAX_LENGTH)
+  readonly password!: string;
 }

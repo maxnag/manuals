@@ -39,6 +39,12 @@ export const AUTH_PASSWORD_MAX_LENGTH = 128;
 export const AUTH_NAME_MAX_LENGTH = 100;
 
 /**
+ * How long a password reset link works: long enough to find the email, short enough that a link left in a mailbox
+ * soon stops working
+ */
+export const AUTH_PASSWORD_RESET_TTL_MINUTES = 60;
+
+/**
  * Shortest API key accepted: shorter strings are typos, not keys of any provider
  */
 export const PROVIDER_API_KEY_MIN_LENGTH = 20;

@@ -182,5 +182,16 @@ describe('AuthForm (unit)', () => {
 
       expect(screen.getByRole('link', { name: 'Create one' })).toHaveAttribute('href', '/register');
     });
+
+    it('links to the password reset; registration does not', () => {
+      const { unmount } = render(<AuthForm mode="login" />);
+
+      expect(screen.getByRole('link', { name: 'Forgot password?' })).toHaveAttribute('href', '/forgot-password');
+
+      unmount();
+      render(<AuthForm mode="register" />);
+
+      expect(screen.queryByRole('link', { name: 'Forgot password?' })).not.toBeInTheDocument();
+    });
   });
 });

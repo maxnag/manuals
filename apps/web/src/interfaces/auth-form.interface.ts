@@ -13,6 +13,16 @@ export type AuthModeType = 'login' | 'register';
 export type AuthFieldType = 'firstName' | 'lastName' | 'email' | 'password' | 'passwordRepeat';
 
 /**
+ * Field of the "email me a reset link" form
+ */
+export type ForgotPasswordFieldType = 'email';
+
+/**
+ * Fields of the new password form, in the order they are shown
+ */
+export type ResetPasswordFieldType = 'password' | 'passwordRepeat';
+
+/**
  * Text of every field
  */
 export type AuthValuesType = Readonly<Record<AuthFieldType, string>>;

@@ -1,4 +1,4 @@
-import type { ILoginRequest, IRegisterRequest, IUser } from '@manuals/shared';
+import type { IForgotPasswordRequest, ILoginRequest, IRegisterRequest, IResetPasswordRequest, IUser } from '@manuals/shared';
 
 import { postJSON } from './post-json';
 import { request } from './request';
@@ -33,3 +33,25 @@ export const register = async (body: IRegisterRequest): Promise<IUser> => postJS
  * @returns {Promise<void>}
  */
 export const logout = async (): Promise<void> => request<void>('auth/logout', { method: 'POST' });
+
+/**
+ * Asks for a password reset link by email; succeeds whether the email has an account or not
+ *
+ * @param {IForgotPasswordRequest} body
+ *
+ * @throws {RequestError} If the email is invalid or the BFF fails
+ *
+ * @returns {Promise<void>}
+ */
+export const requestPasswordReset = async (body: IForgotPasswordRequest): Promise<void> => postJSON<void>('auth/forgot-password', body);
+
+/**
+ * Sets a new password by a reset link and signs in with it; every other session of the account ends
+ *
+ * @param {IResetPasswordRequest} body
+ *
+ * @throws {RequestError} If the link is invalid, expired or used (400 invalid_reset_token)
+ *
+ * @returns {Promise<IUser>}
+ */
+export const resetPassword = async (body: IResetPasswordRequest): Promise<IUser> => postJSON<IUser>('auth/reset-password', body);

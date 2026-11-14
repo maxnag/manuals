@@ -1,6 +1,13 @@
 import { AUTH_PASSWORD_MIN_LENGTH } from '@manuals/shared';
 
-import type { AuthErrorsType, AuthFieldType, AuthValuesType } from '../interfaces/auth-form.interface';
+import type {
+  AuthErrorsType,
+  AuthFieldType,
+  AuthValuesType,
+  ForgotPasswordFieldType,
+  ResetPasswordFieldType
+} from '../interfaces/auth-form.interface';
+import type { FormErrorsType, FormValuesType } from '../interfaces/validated-form.interface';
 
 /**
  * Whitespace anywhere makes an email invalid
@@ -101,3 +108,38 @@ export const validateAuthForm = (values: AuthValuesType, isRegister: boolean): A
 
   return Object.fromEntries(Object.entries(errors).filter(([, message]) => message !== undefined));
 };
+
+/**
+ * Drops the fields without a message
+ *
+ * @template F
+ *
+ * @param {Record<F, string | undefined>} errors
+ *
+ * @returns {FormErrorsType<F>}
+ */
+const keepErrors = <F extends string>(errors: Record<F, string | undefined>): FormErrorsType<F> =>
+  Object.fromEntries(Object.entries(errors).filter(([, message]) => message !== undefined)) as FormErrorsType<F>;
+
+/**
+ * Invalid fields of the "email me a reset link" form
+ *
+ * @param {FormValuesType<ForgotPasswordFieldType>} values
+ *
+ * @returns {FormErrorsType<ForgotPasswordFieldType>}
+ */
+export const validateForgotPasswordForm = (values: FormValuesType<ForgotPasswordFieldType>): FormErrorsType<ForgotPasswordFieldType> =>
+  keepErrors({ email: validateEmail(values.email) });
+
+/**
+ * Invalid fields of the new password form, with the rules of a new account's password
+ *
+ * @param {FormValuesType<ResetPasswordFieldType>} values
+ *
+ * @returns {FormErrorsType<ResetPasswordFieldType>}
+ */
+export const validateResetPasswordForm = (values: FormValuesType<ResetPasswordFieldType>): FormErrorsType<ResetPasswordFieldType> =>
+  keepErrors({
+    password: validatePassword(values.password, true),
+    passwordRepeat: validatePasswordRepeat(values.password, values.passwordRepeat)
+  });

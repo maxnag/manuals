@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 
 import { LOG_REQUEST_ID_KEY } from '@manuals/shared';
 
-import { AUTH_HOME_PATH, AUTH_LOGIN_PATH, AUTH_PUBLIC_PATHS, SESSION_COOKIE_NAME } from './constants';
+import { AUTH_HOME_PATH, AUTH_LOGIN_PATH, AUTH_OPEN_PATHS, AUTH_PUBLIC_PATHS, SESSION_COOKIE_NAME } from './constants';
 import { refreshSession } from './server/auth-api';
 import { logger } from './server/logger';
 import { clearSessionCookie, setSessionCookie } from './server/session-cookie';
@@ -29,7 +29,8 @@ const redirectTo = (request: NextRequest, path: string, clearCookie = false): Ne
 };
 
 /**
- * Gate of every page. Without a session only the sign-in pages open; with one they redirect home. A token past half
+ * Gate of every page. Without a session only the sign-in pages open; with one they redirect home. The reset link page
+ * opens either way and leaves the cookie alone: the reset signs every session out anyway. A token past half
  * of its lifetime is renewed here, so an active user is never signed out, while one absent longer than the whole
  * lifetime signs in again: an expired token is never renewed. It runs on page navigation only; API calls go through
  * the BFF, which passes the API's 401 on
@@ -39,6 +40,10 @@ const redirectTo = (request: NextRequest, path: string, clearCookie = false): Ne
  * @returns {Promise<NextResponse>}
  */
 export const proxy = async (request: NextRequest): Promise<NextResponse> => {
+  if (AUTH_OPEN_PATHS.has(request.nextUrl.pathname)) {
+    return NextResponse.next();
+  }
+
   const isPublic = AUTH_PUBLIC_PATHS.has(request.nextUrl.pathname);
   const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
 

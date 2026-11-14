@@ -1,7 +1,7 @@
 /**
  * One version for the whole monorepo: the root package.json and every workspace package carry the same "x.y.z",
  * and the deploy tag is "v" + that version. Executed by Node's built-in TypeScript type stripping without a build step:
- * `node scripts/version.mts <check | release>`.
+ * `node scripts/version.mts <check | release [--dry-run]>`.
  *
  * The version is raised on release, not on every commit: a per-commit bump changes the same lines in every commit
  * (a conflict on every merge or rebase) and cannot tell an amend from a new commit.
@@ -26,6 +26,11 @@ const PACKAGE_FILES = ['package.json', 'apps/api/package.json', 'apps/web/packag
 const RELEASE_BRANCH = 'main';
 
 /**
+ * Option of the release command that prints the next version and every reason the release would stop, changing nothing
+ */
+const DRY_RUN_FLAG = '--dry-run';
+
+/**
  * Semantic version without a pre-release or build part: "major.minor.patch"
  */
 const VERSION_FORMAT = /^(\d+)\.(\d+)\.(\d+)$/;
@@ -39,10 +44,11 @@ const JSON_INDENT = 2;
 /**
  * Help printed for an unknown command
  */
-const USAGE = `Usage: node scripts/version.mts <check | release>
-  check    every package.json in the git index (what is about to be committed) has the same version
-  release  on a clean ${RELEASE_BRANCH}: raises the patch version of every package.json, commits "chore(release): vX.Y.Z"
-           and tags it vX.Y.Z; deploy with git push --follow-tags`;
+const USAGE = `Usage: node scripts/version.mts <check | release [${DRY_RUN_FLAG}]>
+  check      every package.json in the git index (what is about to be committed) has the same version
+  release    on a clean ${RELEASE_BRANCH}: raises the patch version of every package.json, commits "chore(release): vX.Y.Z"
+             and tags it vX.Y.Z; deploy with git push --follow-tags
+  ${DRY_RUN_FLAG}  prints the next version and every reason the release would stop; changes nothing`;
 
 /**
  * The part of package.json this script reads; every other field is written back unchanged
@@ -174,6 +180,41 @@ const writeVersion = (version: string): void => {
 };
 
 /**
+ * Tag of the next release: the shared version of the working tree with its patch part raised
+ *
+ * @throws {Error} If the package.json files carry no single "major.minor.patch" version
+ *
+ * @returns {string}
+ */
+const nextTag = (): string => `v${nextPatch(readSharedVersion(false))}`;
+
+/**
+ * Every reason a release with this tag would stop: another branch, uncommitted changes, an existing tag
+ *
+ * @param {string} tag
+ *
+ * @returns {string[]} Empty when the release can go ahead
+ */
+const findReleaseBlockers = (tag: string): string[] => {
+  const blockers: string[] = [];
+  const branch = git(['rev-parse', '--abbrev-ref', 'HEAD']);
+
+  if (branch !== RELEASE_BRANCH) {
+    blockers.push(`A release is cut from ${RELEASE_BRANCH}, not from ${branch}`);
+  }
+
+  if (git(['status', '--porcelain', '--untracked-files=no']) !== '') {
+    blockers.push('The working tree has uncommitted changes: commit or stash them first');
+  }
+
+  if (git(['tag', '--list', tag]) !== '') {
+    blockers.push(`Tag ${tag} already exists`);
+  }
+
+  return blockers;
+};
+
+/**
  * Raises the patch version of every package.json, commits it and tags the commit. The push stays with the user:
  * pushing the tag deploys
  *
@@ -182,20 +223,11 @@ const writeVersion = (version: string): void => {
  * @returns {string} The new tag
  */
 const release = (): string => {
-  const branch = git(['rev-parse', '--abbrev-ref', 'HEAD']);
+  const tag = nextTag();
+  const blockers = findReleaseBlockers(tag);
 
-  if (branch !== RELEASE_BRANCH) {
-    throw new Error(`A release is cut from ${RELEASE_BRANCH}, not from ${branch}`);
-  }
-
-  if (git(['status', '--porcelain', '--untracked-files=no']) !== '') {
-    throw new Error('The working tree has uncommitted changes: commit or stash them first');
-  }
-
-  const tag = `v${nextPatch(readSharedVersion(false))}`;
-
-  if (git(['tag', '--list', tag]) !== '') {
-    throw new Error(`Tag ${tag} already exists`);
+  if (blockers.length > 0) {
+    throw new Error(blockers.join('\n'));
   }
 
   writeVersion(tag.slice(1));
@@ -213,13 +245,36 @@ const release = (): string => {
   return tag;
 };
 
-const [command] = process.argv.slice(2);
+/**
+ * Prints the tag the release would make and every reason it would stop, writing nothing. Exits with 1 when the release
+ * would stop, so the answer to "would it go ahead" is the exit code as well
+ *
+ * @throws {Error} If the package.json files carry no single "major.minor.patch" version
+ *
+ * @returns {void}
+ */
+const dryRunRelease = (): void => {
+  const tag = nextTag();
+  const blockers = findReleaseBlockers(tag);
+
+  console.log(`Next release: ${tag}`);
+
+  for (const blocker of blockers) {
+    console.error(`Would stop: ${blocker}`);
+  }
+
+  process.exitCode = blockers.length > 0 ? 1 : 0;
+};
+
+const [command, option, ...rest] = process.argv.slice(2);
 
 try {
   if (command === 'check') {
     console.log(`${PACKAGE_FILES.length} package.json files at version ${readSharedVersion(true)}`);
-  } else if (command === 'release') {
+  } else if (command === 'release' && option === undefined) {
     console.log(`Released ${release()}. Deploy: git push --follow-tags`);
+  } else if (command === 'release' && option === DRY_RUN_FLAG && rest.length === 0) {
+    dryRunRelease();
   } else {
     console.error(USAGE);
     process.exitCode = command === '--help' ? 0 : 1;

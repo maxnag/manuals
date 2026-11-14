@@ -50,7 +50,7 @@ describe('SessionService (unit)', () => {
 
   describe('issue()', () => {
     it('signs a user token for the workspace, valid for AUTH_SESSION_TTL_DAYS', async () => {
-      const { token, expiresAt } = await sessionService.issue(USER_ID, WORKSPACE_ID);
+      const { token, expiresAt } = await sessionService.issue(USER_ID, WORKSPACE_ID, 0);
       const claims = jwtService.decode<{ sub: string; workspace_id: string; kind: string; iat: number; exp: number }>(token);
 
       expect(claims).toEqual(expect.objectContaining({ sub: USER_ID, workspace_id: WORKSPACE_ID, kind: SessionKindEnum.USER }));
@@ -58,8 +58,14 @@ describe('SessionService (unit)', () => {
       expect(expiresAt).toBe(new Date(claims.exp * 1000).toISOString());
     });
 
+    it('carries the session version of the account, so raising it ends the token', async () => {
+      const { token } = await sessionService.issue(USER_ID, WORKSPACE_ID, 3);
+
+      expect(jwtService.decode<{ session_version: number }>(token).session_version).toBe(3);
+    });
+
     it('issues a token that verify() turns back into the auth context', async () => {
-      const { token } = await sessionService.issue(USER_ID, WORKSPACE_ID);
+      const { token } = await sessionService.issue(USER_ID, WORKSPACE_ID, 0);
 
       await expect(sessionService.verify(token)).resolves.toEqual({
         subject: USER_ID,
@@ -96,7 +102,37 @@ describe('SessionService (unit)', () => {
       const verification = sessionService.verify(sign({ sub: USER_ID, workspace_id: WORKSPACE_ID, kind: 'user' }));
 
       await expect(verification).rejects.toMatchObject({ response: { code: 'invalid_session' } });
-      expect(isActiveSpy).toHaveBeenCalledWith(USER_ID, WORKSPACE_ID);
+      expect(isActiveSpy).toHaveBeenCalledWith(USER_ID, WORKSPACE_ID, 0);
+    });
+
+    it('asks whether the account is still at the session version of the token', async () => {
+      const isActiveSpy = jest.spyOn(sessionRepository, 'isActive');
+
+      await sessionService.verify(sign({ sub: USER_ID, workspace_id: WORKSPACE_ID, kind: 'user', session_version: 2 }));
+
+      expect(isActiveSpy).toHaveBeenCalledWith(USER_ID, WORKSPACE_ID, 2);
+    });
+
+    it('takes a token issued before session versions existed as version 0: a deploy signs nobody out', async () => {
+      const isActiveSpy = jest.spyOn(sessionRepository, 'isActive');
+
+      await expect(sessionService.verify(sign({ sub: USER_ID, workspace_id: WORKSPACE_ID, kind: 'user' }))).resolves.toEqual(
+        expect.objectContaining({ subject: USER_ID })
+      );
+      expect(isActiveSpy).toHaveBeenCalledWith(USER_ID, WORKSPACE_ID, 0);
+    });
+
+    it.each([
+      ['negative', -1],
+      ['fractional', 1.5],
+      ['a string', '1']
+    ])('refuses a %s session version with 401 without asking the database', async (_name, version) => {
+      const isActiveSpy = jest.spyOn(sessionRepository, 'isActive');
+
+      await expect(
+        sessionService.verify(sign({ sub: USER_ID, workspace_id: WORKSPACE_ID, kind: 'user', session_version: version }))
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(isActiveSpy).not.toHaveBeenCalled();
     });
 
     it('does not ask the database about a token that fails its signature', async () => {

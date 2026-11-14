@@ -169,6 +169,10 @@ export enum APIErrorCodeEnum {
    */
   TOO_MANY_ATTEMPTS = 'too_many_attempts',
   /**
+   * The password reset link is unknown, expired or already used
+   */
+  INVALID_RESET_TOKEN = 'invalid_reset_token',
+  /**
    * The workspace has no API key of a provider, and the server does not lend its own
    */
   PROVIDER_KEY_MISSING = 'provider_key_missing',

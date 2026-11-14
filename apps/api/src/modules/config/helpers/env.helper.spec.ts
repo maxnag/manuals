@@ -26,6 +26,38 @@ describe('validateEnv (unit)', () => {
     expect(env.OLLAMA_BASE_URL).toBe('http://localhost:11434/v1');
   });
 
+  it('sends mail to Mailpit by default: plain SMTP on localhost:1025, TLS not required', () => {
+    const env = validateEnv(minimalEnv);
+
+    expect(env).toEqual(
+      expect.objectContaining({
+        SMTP_HOST: 'localhost',
+        SMTP_PORT: 1025,
+        SMTP_SECURE: false,
+        SMTP_REQUIRE_TLS: false,
+        WEB_URL: 'http://localhost:3002'
+      })
+    );
+    expect(env.SMTP_USER).toBeUndefined();
+  });
+
+  it('reads the SMTP switches as booleans and blank credentials as not set', () => {
+    const env = validateEnv({ ...minimalEnv, SMTP_SECURE: 'true', SMTP_REQUIRE_TLS: 'true', SMTP_USER: '', SMTP_PASSWORD: ' ' });
+
+    expect(env.SMTP_SECURE).toBe(true);
+    expect(env.SMTP_REQUIRE_TLS).toBe(true);
+    expect(env.SMTP_USER).toBeUndefined();
+    expect(env.SMTP_PASSWORD).toBeUndefined();
+  });
+
+  it.each([
+    ['SMTP_REQUIRE_TLS', 'maybe'],
+    ['SMTP_PORT', '70000'],
+    ['WEB_URL', 'ftp://manuals.example.com']
+  ])('rejects %s=%s', (key, value) => {
+    expect(() => validateEnv({ ...minimalEnv, [key]: value })).toThrow(new RegExp(key));
+  });
+
   it('splits and trims the chat provider chain', () => {
     const env = validateEnv({
       ...minimalEnv,

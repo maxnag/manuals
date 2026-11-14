@@ -1,5 +1,6 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Post, UseGuards } from '@nestjs/common';
 import {
+  ApiAcceptedResponse,
   ApiBadRequestResponse,
   ApiBearerAuth,
   ApiConflictResponse,
@@ -11,23 +12,28 @@ import {
   ApiUnauthorizedResponse
 } from '@nestjs/swagger';
 
-import { IAuthResponse, IUser } from '@manuals/shared';
+import { AUTH_PASSWORD_RESET_TTL_MINUTES, IAuthResponse, IUser } from '@manuals/shared';
 
 import { UserId } from '../../session/decorators/user-id.decorator';
 import { WorkspaceGuard } from '../../session/guards/workspace.guard';
-import { LoginDTO, RegisterDTO } from '../DTOs/auth.d-t-o';
+import { ForgotPasswordDTO, LoginDTO, RegisterDTO, ResetPasswordDTO } from '../DTOs/auth.d-t-o';
 import { AuthService } from '../services/auth.service';
+import { PasswordResetService } from '../services/password-reset.service';
 
 /**
- * Accounts: the only routes that work without a token are registration and sign-in
+ * Accounts: the only routes that work without a token are registration, sign-in and password reset
  */
 @ApiTags('auth')
 @Controller('auth')
 export class AuthController {
   /**
    * @param {AuthService} authService
+   * @param {PasswordResetService} passwordResetService
    */
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly passwordResetService: PasswordResetService
+  ) {}
 
   /**
    * Creates an account and signs it in
@@ -66,6 +72,51 @@ export class AuthController {
   @ApiTooManyRequestsResponse({ description: 'Too many failed attempts for this email (`code: too_many_attempts`)' })
   login(@Body() body: LoginDTO): Promise<IAuthResponse> {
     return this.authService.login(body);
+  }
+
+  /**
+   * Emails a password reset link to the account of an email
+   *
+   * @param {ForgotPasswordDTO} body
+   *
+   * @returns {void}
+   */
+  @Post('forgot-password')
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ApiOperation({
+    summary: 'Request a password reset link',
+    description:
+      `Emails a link that sets a new password; it works once, for ${AUTH_PASSWORD_RESET_TTL_MINUTES} minutes, and a newer ` +
+      'link replaces it. The answer is the same whether the email has an account or not, and comes before the email is ' +
+      'sent. One email per address per minute.'
+  })
+  @ApiAcceptedResponse({ description: 'Accepted; an email follows if the address has an account' })
+  @ApiBadRequestResponse({ description: 'Invalid email' })
+  forgotPassword(@Body() body: ForgotPasswordDTO): void {
+    this.passwordResetService.requestLink(body.email);
+  }
+
+  /**
+   * Sets a new password by a reset link
+   *
+   * @param {ResetPasswordDTO} body
+   *
+   * @returns {Promise<IAuthResponse>}
+   */
+  @Post('reset-password')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Reset the password',
+    description:
+      'Sets a new password with the token of a reset link and returns a token for the account. Every token issued ' +
+      'before stops working: the reset signs out every device.'
+  })
+  @ApiOkResponse({ description: '`token`, `expires_at` and `user`' })
+  @ApiBadRequestResponse({
+    description: 'Unknown, expired or used link (`code: invalid_reset_token`), or a password shorter than 8 characters'
+  })
+  resetPassword(@Body() body: ResetPasswordDTO): Promise<IAuthResponse> {
+    return this.authService.resetPassword(body);
   }
 
   /**

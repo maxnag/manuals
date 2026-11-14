@@ -13,6 +13,7 @@ import { AuthController } from '../src/modules/auth/controllers/auth.controller'
 import { UserRepository } from '../src/modules/auth/repositories/user.repository';
 import { AuthService } from '../src/modules/auth/services/auth.service';
 import { LoginThrottleService } from '../src/modules/auth/services/login-throttle.service';
+import { PasswordResetService } from '../src/modules/auth/services/password-reset.service';
 import { PasswordService } from '../src/modules/auth/services/password.service';
 import { DatabaseService } from '../src/modules/database/services/database.service';
 import { WorkspaceGuard } from '../src/modules/session/guards/workspace.guard';
@@ -68,6 +69,7 @@ describe('Accounts over HTTP (e2e, rag_test)', () => {
         WorkspaceGuard,
         DatabaseService,
         { provide: LoginThrottleService, useValue: loginThrottleService },
+        { provide: PasswordResetService, useValue: createMock<PasswordResetService>() },
         { provide: ConfigService, useValue: configService }
       ]
     }).compile();

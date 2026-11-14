@@ -1,5 +1,5 @@
 import { createMock } from '@golevelup/ts-jest';
-import { ConflictException, HttpStatus, Logger, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, HttpStatus, Logger, UnauthorizedException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 
 import { APIErrorCodeEnum, IRegisterRequest } from '@manuals/shared';
@@ -9,6 +9,7 @@ import { IUserRecord } from '../interfaces/user.interface';
 import { UserRepository } from '../repositories/user.repository';
 import { AuthService } from './auth.service';
 import { LoginThrottleService } from './login-throttle.service';
+import { PasswordResetService } from './password-reset.service';
 import { PasswordService } from './password.service';
 
 const USER: IUserRecord = {
@@ -17,7 +18,8 @@ const USER: IUserRecord = {
   firstName: 'Jane',
   lastName: 'Doe',
   passwordHash: '$argon2id$stored',
-  workspaceId: 'workspace-1'
+  workspaceId: 'workspace-1',
+  sessionVersion: 0
 };
 const TOKEN = { token: 'signed-token', expiresAt: '2030-01-01T00:00:00.000Z' };
 const RESPONSE = {
@@ -33,12 +35,14 @@ describe('AuthService (unit)', () => {
   let passwordService: PasswordService;
   let loginThrottleService: LoginThrottleService;
   let userRepository: UserRepository;
+  let passwordResetService: PasswordResetService;
 
   beforeEach(async () => {
     sessionService = createMock<SessionService>();
     passwordService = createMock<PasswordService>();
     loginThrottleService = createMock<LoginThrottleService>();
     userRepository = createMock<UserRepository>();
+    passwordResetService = createMock<PasswordResetService>();
 
     moduleFixture = await Test.createTestingModule({
       providers: [
@@ -46,6 +50,7 @@ describe('AuthService (unit)', () => {
         { provide: SessionService, useValue: sessionService },
         { provide: PasswordService, useValue: passwordService },
         { provide: LoginThrottleService, useValue: loginThrottleService },
+        { provide: PasswordResetService, useValue: passwordResetService },
         { provide: UserRepository, useValue: userRepository }
       ]
     }).compile();
@@ -93,7 +98,7 @@ describe('AuthService (unit)', () => {
       const issueSpy = jest.spyOn(sessionService, 'issue');
 
       await expect(authService.register(REQUEST)).resolves.toEqual(RESPONSE);
-      expect(issueSpy).toHaveBeenCalledWith('user-1', 'workspace-1');
+      expect(issueSpy).toHaveBeenCalledWith('user-1', 'workspace-1', 0);
     });
 
     it('refuses a taken email with 409 email_taken', async () => {
@@ -165,6 +170,59 @@ describe('AuthService (unit)', () => {
       await expect(authService.refresh('user-1')).rejects.toMatchObject({
         response: { code: APIErrorCodeEnum.INVALID_SESSION }
       });
+    });
+  });
+
+  describe('resetPassword()', () => {
+    const REQUEST = { token: 'reset-token', password: 'a new password' };
+    const RESET_USER: IUserRecord = { ...USER, sessionVersion: 1 };
+
+    it('stores the hash of the new password, never the password, and signs in with the raised session version', async () => {
+      const hashSpy = jest.spyOn(passwordService, 'hash').mockResolvedValue('$argon2id$new');
+      const redeemSpy = jest.spyOn(passwordResetService, 'redeem').mockResolvedValue('user-1');
+      const findSpy = jest.spyOn(userRepository, 'findById').mockResolvedValue(RESET_USER);
+      const issueSpy = jest.spyOn(sessionService, 'issue');
+
+      await expect(authService.resetPassword(REQUEST)).resolves.toEqual(RESPONSE);
+      expect(hashSpy).toHaveBeenCalledWith('a new password');
+      expect(redeemSpy).toHaveBeenCalledWith('reset-token', '$argon2id$new');
+      expect(findSpy).toHaveBeenCalledWith('user-1');
+      expect(issueSpy).toHaveBeenCalledWith('user-1', 'workspace-1', 1);
+    });
+
+    it('lifts the sign-in lock of the email: whoever reads the mailbox owns the account', async () => {
+      jest.spyOn(passwordResetService, 'redeem').mockResolvedValue('user-1');
+      jest.spyOn(userRepository, 'findById').mockResolvedValue(RESET_USER);
+      const resetSpy = jest.spyOn(loginThrottleService, 'reset');
+
+      await authService.resetPassword(REQUEST);
+
+      expect(resetSpy).toHaveBeenCalledWith('jane@example.com');
+    });
+
+    it('refuses an unknown, expired or used link with 400 invalid_reset_token and signs nobody in', async () => {
+      jest.spyOn(passwordResetService, 'redeem').mockResolvedValue(null);
+      const issueSpy = jest.spyOn(sessionService, 'issue');
+      const resetSpy = jest.spyOn(loginThrottleService, 'reset');
+      const reset = authService.resetPassword(REQUEST);
+
+      await expect(reset).rejects.toBeInstanceOf(BadRequestException);
+      await expect(reset).rejects.toMatchObject({
+        response: {
+          statusCode: 400,
+          code: APIErrorCodeEnum.INVALID_RESET_TOKEN,
+          message: 'This reset link is invalid or has expired: request a new one'
+        }
+      });
+      expect(issueSpy).not.toHaveBeenCalled();
+      expect(resetSpy).not.toHaveBeenCalled();
+    });
+
+    it('refuses with 401 when the account is gone right after the reset', async () => {
+      jest.spyOn(passwordResetService, 'redeem').mockResolvedValue('user-1');
+      jest.spyOn(userRepository, 'findById').mockResolvedValue(null);
+
+      await expect(authService.resetPassword(REQUEST)).rejects.toBeInstanceOf(UnauthorizedException);
     });
   });
 

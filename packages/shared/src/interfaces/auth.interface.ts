@@ -37,6 +37,37 @@ export interface IRegisterRequest extends ILoginRequest {
 }
 
 /**
+ * Body of POST /api/auth/forgot-password
+ */
+export interface IForgotPasswordRequest {
+  /**
+   * Email of the account; case does not matter
+   *
+   * @var {string}
+   */
+  readonly email: string;
+}
+
+/**
+ * Body of POST /api/auth/reset-password
+ */
+export interface IResetPasswordRequest {
+  /**
+   * Token of the reset link from the email
+   *
+   * @var {string}
+   */
+  readonly token: string;
+
+  /**
+   * The new password
+   *
+   * @var {string}
+   */
+  readonly password: string;
+}
+
+/**
  * Account of the signed-in user; GET /api/auth/me
  */
 export interface IUser {
@@ -77,7 +108,7 @@ export interface IUser {
 }
 
 /**
- * Response of POST /api/auth/register, /login and /refresh
+ * Response of POST /api/auth/register, /login, /refresh and /reset-password
  */
 export interface IAuthResponse {
   /**

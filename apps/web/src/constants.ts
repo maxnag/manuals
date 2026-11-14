@@ -26,14 +26,36 @@ export const AUTH_LOGIN_PATH = '/login';
 export const AUTH_REGISTER_PATH = '/register';
 
 /**
+ * Page that emails a password reset link
+ */
+export const AUTH_FORGOT_PASSWORD_PATH = '/forgot-password';
+
+/**
+ * Page of the emailed reset link; the API puts the token into the fragment, as RESET_TOKEN_FRAGMENT_KEY
+ */
+export const AUTH_RESET_PASSWORD_PATH = '/reset-password';
+
+/**
+ * Key of the token in the fragment of a reset link: /reset-password#token=…
+ */
+export const RESET_TOKEN_FRAGMENT_KEY = 'token';
+
+/**
  * Page a signed-in user lands on after signing in, and when opening a sign-in page while signed in
  */
 export const AUTH_HOME_PATH = '/';
 
 /**
- * Pages that work without a session; every other page sends a visitor without one to AUTH_LOGIN_PATH
+ * Pages that work without a session; every other page sends a visitor without one to AUTH_LOGIN_PATH, and these send
+ * a signed-in user home
  */
-export const AUTH_PUBLIC_PATHS: ReadonlySet<string> = new Set([AUTH_LOGIN_PATH, AUTH_REGISTER_PATH]);
+export const AUTH_PUBLIC_PATHS: ReadonlySet<string> = new Set([AUTH_LOGIN_PATH, AUTH_REGISTER_PATH, AUTH_FORGOT_PASSWORD_PATH]);
+
+/**
+ * Pages that open with a session and without one: a reset link may be opened in a browser that is still signed in,
+ * and a redirect home would lose it
+ */
+export const AUTH_OPEN_PATHS: ReadonlySet<string> = new Set([AUTH_RESET_PASSWORD_PATH]);
 
 /**
  * Share of the token lifetime after which a page visit renews it: an active user is never signed out,

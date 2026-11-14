@@ -9,16 +9,19 @@ import { logger } from './logger';
 import { setSessionCookie } from './session-cookie';
 
 /**
- * Route handler of sign-in and registration: calls the API and, on success, keeps the token in the cookie and gives
- * the browser only the user. API errors pass through with their status and body. The log line has the status only:
- * the body carries the email and the password
+ * Route handler of sign-in, registration and password reset: calls the API and, on success, keeps the token in the
+ * cookie and gives the browser only the user. API errors pass through with their status and body. The log line has
+ * the status only: the body carries the email and the password
  *
- * @param {'auth/register' | 'auth/login'} path
+ * @param {'auth/register' | 'auth/login' | 'auth/reset-password'} path
  * @param {NextRequest} request
  *
  * @returns {Promise<NextResponse>}
  */
-export const handleSignIn = async (path: 'auth/register' | 'auth/login', request: NextRequest): Promise<NextResponse> => {
+export const handleSignIn = async (
+  path: 'auth/register' | 'auth/login' | 'auth/reset-password',
+  request: NextRequest
+): Promise<NextResponse> => {
   const requestId = randomUUID();
 
   try {

@@ -1,7 +1,7 @@
 import { AUTH_PASSWORD_MIN_LENGTH } from '@manuals/shared';
 
 import type { AuthValuesType } from '../interfaces/auth-form.interface';
-import { validateAuthForm } from './auth-validation';
+import { validateAuthForm, validateForgotPasswordForm, validateResetPasswordForm } from './auth-validation';
 
 /**
  * Registration form with every field valid unless overridden
@@ -107,5 +107,35 @@ describe('validateAuthForm (unit)', () => {
 
       expect(performance.now() - started).toBeLessThan(100);
     });
+  });
+});
+
+describe('validateForgotPasswordForm (unit)', () => {
+  it.each([
+    ['a valid email', 'jane@example.com', {}],
+    ['a valid email with spaces around', '  jane@example.com ', {}],
+    ['nothing', '', { email: 'Enter your email' }],
+    ['spaces only', '   ', { email: 'Enter your email' }],
+    ['no domain', 'jane@', { email: 'Enter a valid email, e.g. jane@example.com' }]
+  ])('%s → %j', (_name, email, errors) => {
+    expect(validateForgotPasswordForm({ email })).toEqual(errors);
+  });
+});
+
+describe('validateResetPasswordForm (unit)', () => {
+  const short = 'x'.repeat(AUTH_PASSWORD_MIN_LENGTH - 1);
+  const exact = 'x'.repeat(AUTH_PASSWORD_MIN_LENGTH);
+
+  it.each([
+    ['a long enough password, repeated', exact, exact, {}],
+    ['nothing', '', '', { password: 'Choose a password', passwordRepeat: 'Repeat the password' }],
+    ['a password one character short', short, short, { password: `At least ${AUTH_PASSWORD_MIN_LENGTH} characters` }],
+    ['a different repeat', exact, `${exact}y`, { passwordRepeat: 'Passwords do not match' }]
+  ])('%s → %j', (_name, password, passwordRepeat, errors) => {
+    expect(validateResetPasswordForm({ password, passwordRepeat })).toEqual(errors);
+  });
+
+  it('reports the fields in the order of the form', () => {
+    expect(Object.keys(validateResetPasswordForm({ password: '', passwordRepeat: '' }))).toEqual(['password', 'passwordRepeat']);
   });
 });

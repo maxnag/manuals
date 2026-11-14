@@ -15,7 +15,11 @@ export const metadata: Metadata = {
 };
 
 /**
- * Page shell: header with navigation and the signed-in user; the sign-in pages get the bare header
+ * Page shell: header with navigation and the signed-in user, footer with the version; the sign-in pages get the bare header.
+ * The body is at least as tall as the screen and the main part takes the free height, so the footer sits at the bottom
+ * of a short page and right after the content of a long one, never over it. Browser extensions (Grammarly and the like)
+ * add their own attributes to the body before React hydrates it, so the attribute check of the body alone is switched off;
+ * it does not reach the elements inside
  *
  * @param {{ children: ReactNode }} props
  *
@@ -26,7 +30,7 @@ const RootLayout = async ({ children }: Readonly<{ children: ReactNode }>): Prom
 
   return (
     <html lang="en">
-      <body>
+      <body className="flex min-h-dvh flex-col" suppressHydrationWarning>
         <header className="border-b border-zinc-200 dark:border-zinc-800">
           <nav className="mx-auto flex max-w-4xl items-center gap-6 px-4 py-3 text-sm">
             <span className="font-semibold">Manuals</span>
@@ -49,7 +53,10 @@ const RootLayout = async ({ children }: Readonly<{ children: ReactNode }>): Prom
             )}
           </nav>
         </header>
-        <main className="mx-auto max-w-4xl px-4 py-6">{children}</main>
+        <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-6">{children}</main>
+        <footer className="mx-auto w-full max-w-4xl px-4 pb-4 text-right text-xs text-zinc-400 dark:text-zinc-600">
+          v{process.env.APP_VERSION}
+        </footer>
       </body>
     </html>
   );

@@ -43,6 +43,33 @@ export const AUTH_LOGIN_LOCK_SECONDS = 15 * 60;
 export const AUTH_LOGIN_FAILURES_KEY_PREFIX = 'auth:login-failures:';
 
 /**
+ * Random bytes of a password reset token: 256 bits, so guessing one is hopeless and a fast hash may store it
+ */
+export const AUTH_PASSWORD_RESET_TOKEN_BYTES = 32;
+
+/**
+ * Shortest time between two reset emails to one address: a form submitted twice sends one email, and the form cannot
+ * be used to flood someone's mailbox
+ */
+export const AUTH_PASSWORD_RESET_COOLDOWN_SECONDS = 60;
+
+/**
+ * Redis key prefix of the reset email cooldown; the key ends with the sha256 of the email, so Redis holds no addresses
+ */
+export const AUTH_PASSWORD_RESET_COOLDOWN_KEY_PREFIX = 'auth:password-reset-cooldown:';
+
+/**
+ * Web page of a reset link; the token follows in the fragment, which browsers never send to a server, so it stays out
+ * of access logs and Referer headers
+ */
+export const AUTH_PASSWORD_RESET_PAGE_PATH = '/reset-password#token=';
+
+/**
+ * How long one SMTP connection attempt or reply may take: a stuck mail server must not hold a background send forever
+ */
+export const MAIL_TIMEOUT_MS = 15_000;
+
+/**
  * DI token of the active IFileStorage
  */
 export const FILE_STORAGE = 'FILE_STORAGE';

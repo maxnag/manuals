@@ -80,6 +80,7 @@ const masterKeys = z
 const baseEnvSchema = z.object({
   NODE_ENV: z.enum(NodeEnvEnum).default(NodeEnvEnum.DEVELOPMENT),
   API_PORT: z.coerce.number().int().min(1).max(65535).default(3001),
+  WEB_URL: z.url({ protocol: /^https?$/ }).default('http://localhost:3002'),
 
   LOG_LEVEL: z.enum(LogLevelEnum).default(LogLevelEnum.INFO),
   OTEL_EXPORTER_OTLP_ENDPOINT: optional(z.url()),
@@ -91,6 +92,14 @@ const baseEnvSchema = z.object({
 
   AUTH_JWT_SECRET: z.string().min(32, 'must be at least 32 characters: openssl rand -base64 48'),
   AUTH_SESSION_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(30),
+
+  SMTP_HOST: z.string().min(1).default('localhost'),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(1025),
+  SMTP_SECURE: z.stringbool().default(false),
+  SMTP_REQUIRE_TLS: z.stringbool().default(false),
+  SMTP_USER: optional(z.string()),
+  SMTP_PASSWORD: optional(z.string()),
+  MAIL_FROM: z.string().min(3).default('Manuals <no-reply@localhost>'),
 
   PROVIDER_ENV_FALLBACK: z.stringbool().default(false),
   PROVIDER_KEY_ENCRYPTION_KEYS: optional(masterKeys),

@@ -63,7 +63,7 @@ describe('proxy (unit)', () => {
       expect(response.headers.get('location')).toBe('http://localhost/login');
     });
 
-    it.each(['/login', '/register'])('opens %s', async path => {
+    it.each(['/login', '/register', '/forgot-password'])('opens %s', async path => {
       const response = await proxy(visit(path));
 
       expect(response.headers.get('location')).toBeNull();
@@ -81,10 +81,27 @@ describe('proxy (unit)', () => {
       expect(response.cookies.get('manuals_session')).toBeUndefined();
     });
 
-    it.each(['/login', '/register'])('sends %s home: the user is already signed in', async path => {
+    it.each(['/login', '/register', '/forgot-password'])('sends %s home: the user is already signed in', async path => {
       const response = await proxy(visit(path, tokenAged(1)));
 
       expect(response.headers.get('location')).toBe('http://localhost/');
+    });
+  });
+
+  describe('reset link page', () => {
+    it.each([
+      ['without a session', undefined],
+      ['with a fresh session', tokenAged(1)],
+      ['with a session due for renewal', tokenAged(20)],
+      ['with an expired session', tokenAged(31)]
+    ])('opens %s, leaving the cookie alone and without calling the API', async (_name, token) => {
+      const fetchSpy = jest.spyOn(globalThis, 'fetch');
+
+      const response = await proxy(visit('/reset-password', token));
+
+      expect(response.headers.get('location')).toBeNull();
+      expect(response.cookies.get('manuals_session')).toBeUndefined();
+      expect(fetchSpy).not.toHaveBeenCalled();
     });
   });
 

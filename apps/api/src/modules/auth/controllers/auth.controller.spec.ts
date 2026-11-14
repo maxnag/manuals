@@ -1,11 +1,12 @@
 import { createMock } from '@golevelup/ts-jest';
-import { ConflictException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, UnauthorizedException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 
 import { IAuthResponse } from '@manuals/shared';
 
 import { WorkspaceGuard } from '../../session/guards/workspace.guard';
 import { AuthService } from '../services/auth.service';
+import { PasswordResetService } from '../services/password-reset.service';
 import { AuthController } from './auth.controller';
 
 const USER = { id: 'user-1', email: 'jane@example.com', first_name: 'Jane', last_name: 'Doe', workspace_id: 'workspace-1' };
@@ -15,13 +16,18 @@ describe('AuthController (unit)', () => {
   let moduleFixture: TestingModule;
   let authController: AuthController;
   let authService: AuthService;
+  let passwordResetService: PasswordResetService;
 
   beforeEach(async () => {
     authService = createMock<AuthService>();
+    passwordResetService = createMock<PasswordResetService>();
 
     moduleFixture = await Test.createTestingModule({
       controllers: [AuthController],
-      providers: [{ provide: AuthService, useValue: authService }]
+      providers: [
+        { provide: AuthService, useValue: authService },
+        { provide: PasswordResetService, useValue: passwordResetService }
+      ]
     })
       .overrideGuard(WorkspaceGuard)
       .useValue(createMock<WorkspaceGuard>())
@@ -80,5 +86,26 @@ describe('AuthController (unit)', () => {
 
     await expect(authController.me('user-1')).resolves.toBe(USER);
     await expect(authController.me('user-1')).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
+  it('forgotPassword() starts sending the link and answers at once, whatever the email', () => {
+    const requestSpy = jest.spyOn(passwordResetService, 'requestLink');
+
+    expect(authController.forgotPassword({ email: 'jane@example.com' })).toBeUndefined();
+    expect(requestSpy).toHaveBeenCalledWith('jane@example.com');
+  });
+
+  it('resetPassword() passes the body on and returns the new session', async () => {
+    const body = { token: 'reset-token', password: 'a new password' };
+    const resetSpy = jest.spyOn(authService, 'resetPassword').mockResolvedValue(RESPONSE);
+
+    await expect(authController.resetPassword(body)).resolves.toBe(RESPONSE);
+    expect(resetSpy).toHaveBeenCalledWith(body);
+  });
+
+  it('resetPassword() lets an invalid link through', async () => {
+    jest.spyOn(authService, 'resetPassword').mockRejectedValue(new BadRequestException());
+
+    await expect(authController.resetPassword({ token: 'used', password: 'a new password' })).rejects.toBeInstanceOf(BadRequestException);
   });
 });

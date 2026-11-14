@@ -16,6 +16,7 @@ import { AuthController } from '../src/modules/auth/controllers/auth.controller'
 import { UserRepository } from '../src/modules/auth/repositories/user.repository';
 import { AuthService } from '../src/modules/auth/services/auth.service';
 import { LoginThrottleService } from '../src/modules/auth/services/login-throttle.service';
+import { PasswordResetService } from '../src/modules/auth/services/password-reset.service';
 import { PasswordService } from '../src/modules/auth/services/password.service';
 import { DatabaseService } from '../src/modules/database/services/database.service';
 import { DocumentsController } from '../src/modules/documents/controllers/documents.controller';
@@ -101,6 +102,7 @@ describe('Workspace isolation over HTTP (e2e, rag_test)', () => {
         DatabaseService,
         { provide: ConfigService, useValue: configService },
         { provide: LoginThrottleService, useValue: createMock<LoginThrottleService>() },
+        { provide: PasswordResetService, useValue: createMock<PasswordResetService>() },
         { provide: FILE_STORAGE, useValue: createMock<IFileStorage>() },
         {
           provide: WorkspaceProvidersService,
