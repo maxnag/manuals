@@ -1,6 +1,6 @@
 {
   "name": "manuals",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "description": "Ask AI a question about your manual and get an answer (RAG over user-uploaded manuals).",
   "license": "MIT",
