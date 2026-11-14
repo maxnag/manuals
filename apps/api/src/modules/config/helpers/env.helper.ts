@@ -119,7 +119,7 @@ const baseEnvSchema = z.object({
 
   CHUNK_MAX_TOKENS: z.coerce.number().int().min(100).max(4000).default(800),
   CHUNK_OVERLAP_TOKENS: z.coerce.number().int().min(0).max(1000).default(100),
-  CHUNK_SECTION_MIN_TOKENS: z.coerce.number().int().min(0).max(4000).default(200),
+  CHUNK_SECTION_MIN_TOKENS: z.coerce.number().int().min(0).max(4000).default(80),
   CHUNK_MIN_TOKENS: z.coerce.number().int().min(0).max(1000).default(32),
 
   CHAT_PROVIDERS: chatProviderChain,
