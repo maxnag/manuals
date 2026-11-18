@@ -60,6 +60,20 @@ describe('ChatExchange (unit)', () => {
     expect(screen.queryByText('Not found')).not.toBeInTheDocument();
   });
 
+  it('lets the browser direct the question by its letters and directs a Hebrew answer by its language', () => {
+    render(
+      <ChatExchange
+        question="באיזו טמפרטורה כדאי לבשל פיצה?"
+        category="oven"
+        response={answer({ answer: 'תנור: 220 מעלות [oven.pdf, p. 12]', answer_language: 'he' })}
+        error={undefined}
+      />
+    );
+
+    expect(screen.getByText('באיזו טמפרטורה כדאי לבשל פיצה?')).toHaveAttribute('dir', 'auto');
+    expect(screen.getByText(/220 מעלות/)).toHaveAttribute('dir', 'rtl');
+  });
+
   it('opens the context with the question translations and the fragment text', async () => {
     render(<ChatExchange question="q" category={undefined} response={answer()} error={undefined} />);
 
