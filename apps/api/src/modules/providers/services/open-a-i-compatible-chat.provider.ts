@@ -1,7 +1,7 @@
 import OpenAI, { APIConnectionError, APIError } from 'openai';
 import { ChatCompletion, ChatCompletionCreateParamsNonStreaming } from 'openai/resources/chat/completions';
 
-import { MaxTokensParameterEnum } from '@manuals/shared';
+import { MaxTokensParameterEnum, ReasoningEffortEnum } from '@manuals/shared';
 
 import { CHAT_MAX_RETRIES } from '../../../constants';
 import { isTransientStatus, toChatProviderError, toKeyRejection } from '../helpers/provider-error.helper';
@@ -104,6 +104,8 @@ export class OpenAICompatibleChatProvider implements IChatProvider {
    * @returns {ChatCompletionCreateParamsNonStreaming}
    */
   private toParams(request: ILLMRequest): ChatCompletionCreateParamsNonStreaming {
+    const reasoningEffort =
+      request.reasoningEffort === ReasoningEffortEnum.NONE ? this.endpoint.lowestReasoningEffort : request.reasoningEffort;
     const tokenLimit =
       this.endpoint.maxTokensParameter === MaxTokensParameterEnum.MAX_COMPLETION_TOKENS
         ? { max_completion_tokens: request.maxTokens }
@@ -116,7 +118,7 @@ export class OpenAICompatibleChatProvider implements IChatProvider {
         ...request.messages.map(message => ({ role: message.role, content: message.content }))
       ],
       ...(this.endpoint.supportsTemperature && { temperature: request.temperature }),
-      ...(this.endpoint.supportsReasoningEffort && { reasoning_effort: request.reasoningEffort }),
+      ...(this.endpoint.supportsReasoningEffort && { reasoning_effort: reasoningEffort }),
       ...tokenLimit,
       ...(request.responseFormat && {
         response_format: {

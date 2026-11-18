@@ -8,12 +8,13 @@ import {
   PROVIDER_KEY_PROBE_TEXT,
   PROVIDER_WORKSPACE_CACHE_SIZE,
   SEARCH_DUPLICATE_SIMILARITY_DEFAULT,
-  SERVER_CHAT_PROVIDER_CHAIN,
+  SERVER_CHAT_ENDPOINTS,
   SERVER_EMBEDDING_PROVIDER
 } from '../../../constants';
 import { EnvType } from '../../config/helpers/env.helper';
 import { createChatProvider } from '../helpers/chat-provider.helper';
 import { resolveWorkspaceChatEndpoint, resolveWorkspaceEmbeddingEndpoint } from '../helpers/workspace-endpoint.helper';
+import { IChatEndpoint } from '../interfaces/chat-endpoint.interface';
 import { IChatProvider } from '../interfaces/chat-provider.interface';
 import type { IEmbeddingProvider } from '../interfaces/embedding-provider.interface';
 import { IKeyProvider, IWorkspaceProviderKey } from '../interfaces/provider-key.interface';
@@ -63,11 +64,18 @@ export class WorkspaceProvidersService {
   private readonly cache = new Map<string, ICachedProviders>();
 
   /**
+   * Chat chain of the server environment with the catalog applied; built on first use, null before it
+   *
+   * @var {IChatProvider[] | null}
+   */
+  private serverChatProviders: readonly IChatProvider[] | null = null;
+
+  /**
    * @param {ProviderKeyCipherService} providerKeyCipherService
    * @param {ProviderKeyRepository} providerKeyRepository
    * @param {ModelRepository} modelRepository
    * @param {IEmbeddingProvider} serverEmbeddingProvider
-   * @param {IChatProvider[]} serverChatProviders
+   * @param {IChatEndpoint[]} serverChatEndpoints
    * @param {ConfigService<EnvType, true>} configService
    */
   constructor(
@@ -75,7 +83,7 @@ export class WorkspaceProvidersService {
     private readonly providerKeyRepository: ProviderKeyRepository,
     private readonly modelRepository: ModelRepository,
     @Inject(SERVER_EMBEDDING_PROVIDER) private readonly serverEmbeddingProvider: IEmbeddingProvider,
-    @Inject(SERVER_CHAT_PROVIDER_CHAIN) private readonly serverChatProviders: readonly IChatProvider[],
+    @Inject(SERVER_CHAT_ENDPOINTS) private readonly serverChatEndpoints: readonly IChatEndpoint[],
     private readonly configService: ConfigService<EnvType, true>
   ) {}
 
@@ -119,6 +127,33 @@ export class WorkspaceProvidersService {
   }
 
   /**
+   * Chat chain of the server environment. What each model accepts comes from the catalog, like for a key of a workspace;
+   * the preset of the provider stays only for a model the catalog does not list. Read once per process: the catalog
+   * changes by a migration, and a migration means a restart. Two first requests at once both read it — harmless
+   *
+   * @returns {Promise<IChatProvider[]>}
+   */
+  private async serverChat(): Promise<readonly IChatProvider[]> {
+    this.serverChatProviders ??= await Promise.all(
+      this.serverChatEndpoints.map(async endpoint => {
+        const capabilities = await this.modelRepository.findChatCapabilities(endpoint.provider, endpoint.model);
+
+        if (capabilities === null) {
+          this.logger.warn({
+            message: 'Chat model is not in the catalog, using the defaults of its provider',
+            provider: endpoint.provider,
+            model: endpoint.model
+          });
+        }
+
+        return createChatProvider({ ...endpoint, ...capabilities });
+      })
+    );
+
+    return this.serverChatProviders;
+  }
+
+  /**
    * Providers of the server for a workspace without a key. The calibration of the server embedding model is read
    * from the catalog on every call, like the key of a workspace: a threshold set there applies without a restart
    *
@@ -143,7 +178,7 @@ export class WorkspaceProvidersService {
     return {
       source: ProviderSourceEnum.SERVER,
       embedding: this.serverEmbeddingProvider,
-      chat: this.serverChatProviders,
+      chat: await this.serverChat(),
       scoreThreshold: calibration?.scoreThreshold ?? null,
       duplicateSimilarity: calibration?.duplicateSimilarity ?? SEARCH_DUPLICATE_SIMILARITY_DEFAULT
     };

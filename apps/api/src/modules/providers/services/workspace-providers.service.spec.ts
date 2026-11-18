@@ -3,10 +3,18 @@ import { ConflictException, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
 
-import { APIErrorCodeEnum, MaxTokensParameterEnum, ProviderSourceEnum } from '@manuals/shared';
+import {
+  APIErrorCodeEnum,
+  ChatAdapterEnum,
+  ChatProviderEnum,
+  LowestReasoningEffortEnum,
+  MaxTokensParameterEnum,
+  ProviderSourceEnum
+} from '@manuals/shared';
 
-import { DEFAULT_WORKSPACE_ID, PROVIDER_KEY_PROBE_TEXT, SERVER_CHAT_PROVIDER_CHAIN, SERVER_EMBEDDING_PROVIDER } from '../../../constants';
+import { DEFAULT_WORKSPACE_ID, PROVIDER_KEY_PROBE_TEXT, SERVER_CHAT_ENDPOINTS, SERVER_EMBEDDING_PROVIDER } from '../../../constants';
 import { ProviderKeyRejectedError } from '../errors/provider-key-rejected.error';
+import { IChatEndpoint } from '../interfaces/chat-endpoint.interface';
 import { IChatProvider } from '../interfaces/chat-provider.interface';
 import { IEmbeddingProvider } from '../interfaces/embedding-provider.interface';
 import { IEncryptedProviderKey, IKeyProvider, IWorkspaceProviderKey } from '../interfaces/provider-key.interface';
@@ -30,7 +38,8 @@ const CHAT_MODEL = {
   model: 'gpt-6-luna',
   maxTokensParameter: MaxTokensParameterEnum.MAX_COMPLETION_TOKENS,
   supportsReasoningEffort: true,
-  supportsTemperature: false
+  supportsTemperature: false,
+  lowestReasoningEffort: LowestReasoningEffortEnum.NONE
 };
 
 /**
@@ -46,6 +55,16 @@ const keyOf = (overrides: Partial<IWorkspaceProviderKey> = {}): IWorkspaceProvid
   ...overrides
 });
 
+/**
+ * Endpoint a built chat provider speaks to
+ *
+ * @param {IChatProvider | undefined} provider
+ *
+ * @returns {IChatEndpoint | undefined}
+ */
+const endpointOf = (provider: IChatProvider | undefined): IChatEndpoint | undefined =>
+  (provider as unknown as { endpoint?: IChatEndpoint } | undefined)?.endpoint;
+
 describe('WorkspaceProvidersService (unit)', () => {
   let moduleFixture: TestingModule;
   let service: WorkspaceProvidersService;
@@ -54,7 +73,20 @@ describe('WorkspaceProvidersService (unit)', () => {
   let modelRepository: ModelRepository;
   let config: Record<string, unknown>;
   const serverEmbedding = createMock<IEmbeddingProvider>({ provider: 'ollama', model: 'qwen3-embedding:8b', dims: 1024 });
-  const serverChat = [createMock<IChatProvider>({ provider: 'ollama', model: 'qwen3.8:27b-mlx' })];
+  const serverChatEndpoints: IChatEndpoint[] = [
+    {
+      provider: ChatProviderEnum.OLLAMA,
+      adapter: ChatAdapterEnum.OPENAI_COMPATIBLE,
+      baseURL: 'http://localhost:11434/v1',
+      apiKey: 'not-needed',
+      model: 'qwen3.8:27b-mlx',
+      maxTokensParameter: MaxTokensParameterEnum.MAX_TOKENS,
+      supportsReasoningEffort: true,
+      supportsTemperature: true,
+      lowestReasoningEffort: LowestReasoningEffortEnum.NONE
+    }
+  ];
+  const serverChat = [expect.objectContaining({ provider: ChatProviderEnum.OLLAMA, model: 'qwen3.8:27b-mlx' })];
 
   const build = async (): Promise<void> => {
     const configService = createMock<ConfigService>();
@@ -68,7 +100,7 @@ describe('WorkspaceProvidersService (unit)', () => {
         { provide: ProviderKeyRepository, useValue: createMock<ProviderKeyRepository>() },
         { provide: ModelRepository, useValue: createMock<ModelRepository>() },
         { provide: SERVER_EMBEDDING_PROVIDER, useValue: serverEmbedding },
-        { provide: SERVER_CHAT_PROVIDER_CHAIN, useValue: serverChat },
+        { provide: SERVER_CHAT_ENDPOINTS, useValue: serverChatEndpoints },
         { provide: ConfigService, useValue: configService }
       ]
     }).compile();
@@ -78,6 +110,7 @@ describe('WorkspaceProvidersService (unit)', () => {
     repository = moduleFixture.get(ProviderKeyRepository);
     modelRepository = moduleFixture.get(ModelRepository);
     jest.spyOn(modelRepository, 'findEmbeddingCalibration').mockResolvedValue({ scoreThreshold: 0.55, duplicateSimilarity: 0.86 });
+    jest.spyOn(modelRepository, 'findChatCapabilities').mockResolvedValue(null);
     jest.spyOn(cipher, 'decrypt').mockReturnValue(API_KEY);
     jest.spyOn(cipher, 'isOutdated').mockReturnValue(false);
     jest.spyOn(Logger.prototype, 'debug').mockImplementation();
@@ -191,6 +224,41 @@ describe('WorkspaceProvidersService (unit)', () => {
       jest.spyOn(repository, 'findActive').mockResolvedValue(null);
 
       await expect(service.forWorkspace(WORKSPACE_ID)).resolves.toMatchObject({ source: ProviderSourceEnum.SERVER, chat: serverChat });
+    });
+
+    it('applies the catalog to the server chat model: what the model accepts overrides the preset of its provider', async () => {
+      const capabilities = {
+        maxTokensParameter: MaxTokensParameterEnum.MAX_COMPLETION_TOKENS,
+        supportsReasoningEffort: true,
+        supportsTemperature: false,
+        lowestReasoningEffort: LowestReasoningEffortEnum.MINIMAL
+      };
+      const findSpy = jest.spyOn(modelRepository, 'findChatCapabilities').mockResolvedValue(capabilities);
+
+      const { chat } = await service.forWorkspace(DEFAULT_WORKSPACE_ID);
+
+      expect(findSpy).toHaveBeenCalledWith(ChatProviderEnum.OLLAMA, 'qwen3.8:27b-mlx');
+      expect(endpointOf(chat[0])).toEqual({ ...serverChatEndpoints[0], ...capabilities });
+    });
+
+    it('keeps the preset of the provider for a model the catalog does not list, and warns', async () => {
+      const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+
+      const { chat } = await service.forWorkspace(DEFAULT_WORKSPACE_ID);
+
+      expect(endpointOf(chat[0])).toEqual(serverChatEndpoints[0]);
+      expect(warnSpy).toHaveBeenCalledWith(expect.objectContaining({ provider: ChatProviderEnum.OLLAMA, model: 'qwen3.8:27b-mlx' }));
+    });
+
+    it('reads the catalog once per process and keeps the chain', async () => {
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+      const findSpy = jest.spyOn(modelRepository, 'findChatCapabilities');
+
+      const first = await service.forWorkspace(DEFAULT_WORKSPACE_ID);
+      const second = await service.forWorkspace(DEFAULT_WORKSPACE_ID);
+
+      expect(findSpy).toHaveBeenCalledTimes(1);
+      expect(second.chat).toBe(first.chat);
     });
 
     it('forgets the providers of a deleted key', async () => {

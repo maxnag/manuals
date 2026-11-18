@@ -217,9 +217,10 @@ export const EMBEDDING_MAX_RETRIES = 3;
 export const EMBEDDING_REQUEST_TIMEOUT_MS = 120_000;
 
 /**
- * DI token of the ordered fallback chain of IChatProvider of the server environment; injected only by WorkspaceProvidersService
+ * DI token of the ordered fallback chain of IChatEndpoint of the server environment, before the model catalog is applied;
+ * injected only by WorkspaceProvidersService
  */
-export const SERVER_CHAT_PROVIDER_CHAIN = 'SERVER_CHAT_PROVIDER_CHAIN';
+export const SERVER_CHAT_ENDPOINTS = 'SERVER_CHAT_ENDPOINTS';
 
 /**
  * Retries of the SDK inside one chat provider before falling back to the next one. Low on purpose: the next provider

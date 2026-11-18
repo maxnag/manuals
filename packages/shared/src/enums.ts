@@ -218,6 +218,15 @@ export enum ReasoningEffortEnum {
 }
 
 /**
+ * Value of reasoning_effort a chat model takes for "no reasoning"; mirrors the models.lowest_reasoning_effort check.
+ * gpt-5 models accept "minimal" and reject "none", gpt-6 models accept "none" and reject "minimal"
+ */
+export enum LowestReasoningEffortEnum {
+  NONE = 'none',
+  MINIMAL = 'minimal'
+}
+
+/**
  * Lowest level a service logs; the names are pino's
  */
 export enum LogLevelEnum {

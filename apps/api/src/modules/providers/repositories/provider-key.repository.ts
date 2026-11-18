@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 
-import { MaxTokensParameterEnum, ModelKindEnum } from '@manuals/shared';
+import { LowestReasoningEffortEnum, MaxTokensParameterEnum, ModelKindEnum } from '@manuals/shared';
 
 import { DatabaseService } from '../../database/services/database.service';
 import { IEncryptedProviderKey, IProviderKeyBinding, IStoredKey, IWorkspaceProviderKey } from '../interfaces/provider-key.interface';
@@ -87,6 +87,13 @@ interface IActiveKeyRow {
   readonly supports_temperature: boolean;
 
   /**
+   * reasoning_effort the chat model takes for "no reasoning"
+   *
+   * @var {LowestReasoningEffortEnum}
+   */
+  readonly lowest_reasoning_effort: LowestReasoningEffortEnum;
+
+  /**
    * Embedding model name
    *
    * @var {string}
@@ -143,7 +150,7 @@ export class ProviderKeyRepository {
   async findActive(workspaceId: string): Promise<IWorkspaceProviderKey | null> {
     const { rows } = await this.databaseService.query<IActiveKeyRow>(
       `SELECT k.provider_id, p.code AS provider, k.api_key_ciphertext, k.api_key_iv, k.api_key_tag, k.key_version, k.updated_at,
-              c.model AS chat_model, c.max_tokens_parameter, c.supports_reasoning_effort, c.supports_temperature,
+              c.model AS chat_model, c.max_tokens_parameter, c.supports_reasoning_effort, c.supports_temperature, c.lowest_reasoning_effort,
               e.model AS embedding_model, e.dims, e.query_instruction, e.score_threshold, e.duplicate_similarity
        FROM workspace_provider_keys k
        JOIN providers p ON p.id = k.provider_id AND p.byok_enabled
@@ -168,7 +175,8 @@ export class ProviderKeyRepository {
         model: row.chat_model,
         maxTokensParameter: row.max_tokens_parameter,
         supportsReasoningEffort: row.supports_reasoning_effort,
-        supportsTemperature: row.supports_temperature
+        supportsTemperature: row.supports_temperature,
+        lowestReasoningEffort: row.lowest_reasoning_effort
       },
       embeddingModel: {
         model: row.embedding_model,

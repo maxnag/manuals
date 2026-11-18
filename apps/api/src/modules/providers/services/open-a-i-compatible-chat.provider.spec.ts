@@ -6,6 +6,7 @@ import {
   ChatAdapterEnum,
   ChatMessageRoleEnum,
   ChatProviderEnum,
+  LowestReasoningEffortEnum,
   MaxTokensParameterEnum,
   ReasoningEffortEnum
 } from '@manuals/shared';
@@ -24,7 +25,8 @@ const endpoint: IChatEndpoint = {
   model: 'qwen3.8:27b-mlx',
   maxTokensParameter: MaxTokensParameterEnum.MAX_TOKENS,
   supportsReasoningEffort: true,
-  supportsTemperature: true
+  supportsTemperature: true,
+  lowestReasoningEffort: LowestReasoningEffortEnum.NONE
 };
 
 const request: ILLMRequest = {
@@ -184,6 +186,24 @@ describe('OpenAICompatibleChatProvider (unit)', () => {
         name: ProviderKeyRejectedError.name,
         code: APIErrorCodeEnum.PROVIDER_QUOTA_EXCEEDED
       });
+    });
+
+    it('sends the lowest effort of the model for "no reasoning": gpt-5 models reject "none" and take "minimal"', async () => {
+      build({ lowestReasoningEffort: LowestReasoningEffortEnum.MINIMAL });
+      createSpy.mockResolvedValue(completion('ok'));
+
+      await provider.generate(request);
+
+      expect(createSpy.mock.calls[0]?.[0]).toMatchObject({ reasoning_effort: 'minimal' });
+    });
+
+    it('passes a real reasoning effort as it is, whatever the lowest one of the model', async () => {
+      build({ lowestReasoningEffort: LowestReasoningEffortEnum.MINIMAL });
+      createSpy.mockResolvedValue(completion('ok'));
+
+      await provider.generate({ ...request, reasoningEffort: ReasoningEffortEnum.LOW });
+
+      expect(createSpy.mock.calls[0]?.[0]).toMatchObject({ reasoning_effort: 'low' });
     });
 
     it('leaves out temperature and reasoning_effort for a model that rejects them', async () => {

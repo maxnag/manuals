@@ -9,7 +9,7 @@ import { App } from 'supertest/types';
 
 import { APIErrorCodeEnum, IAuthResponse, IProviderSettingsResponse } from '@manuals/shared';
 
-import { SERVER_CHAT_PROVIDER_CHAIN, SERVER_EMBEDDING_PROVIDER } from '../src/constants';
+import { SERVER_CHAT_ENDPOINTS, SERVER_EMBEDDING_PROVIDER } from '../src/constants';
 import { AuthController } from '../src/modules/auth/controllers/auth.controller';
 import { UserRepository } from '../src/modules/auth/repositories/user.repository';
 import { AuthService } from '../src/modules/auth/services/auth.service';
@@ -98,7 +98,7 @@ describe('API keys over HTTP (e2e, rag_test)', () => {
         { provide: PasswordResetService, useValue: createMock<PasswordResetService>() },
         { provide: DocumentsService, useValue: createMock<DocumentsService>() },
         { provide: SERVER_EMBEDDING_PROVIDER, useValue: createMock<IEmbeddingProvider>() },
-        { provide: SERVER_CHAT_PROVIDER_CHAIN, useValue: [] }
+        { provide: SERVER_CHAT_ENDPOINTS, useValue: [] }
       ]
     }).compile();
 

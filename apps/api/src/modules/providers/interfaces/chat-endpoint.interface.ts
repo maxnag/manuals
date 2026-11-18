@@ -1,9 +1,12 @@
-import { ChatAdapterEnum, ChatProviderEnum, MaxTokensParameterEnum } from '@manuals/shared';
+import { ChatAdapterEnum, ChatProviderEnum } from '@manuals/shared';
+
+import { IChatModelCapabilities } from './chat-model-capabilities.interface';
 
 /**
- * A chat provider resolved from its preset and the environment: which adapter speaks to it, where and with what
+ * A chat provider resolved from its preset and the environment: which adapter speaks to it, where, with what and what
+ * the model accepts
  */
-export interface IChatEndpoint {
+export interface IChatEndpoint extends IChatModelCapabilities {
   /**
    * Preset name, e.g. "ollama"
    *
@@ -38,25 +41,4 @@ export interface IChatEndpoint {
    * @var {string}
    */
   readonly model: string;
-
-  /**
-   * Name of the output token limit in this OpenAI-compatible dialect; ignored by other adapters
-   *
-   * @var {MaxTokensParameterEnum}
-   */
-  readonly maxTokensParameter: MaxTokensParameterEnum;
-
-  /**
-   * Whether the model accepts reasoning_effort; ignored by other adapters
-   *
-   * @var {boolean}
-   */
-  readonly supportsReasoningEffort: boolean;
-
-  /**
-   * Whether the model accepts temperature; reasoning models of OpenAI accept only the default and reject 0
-   *
-   * @var {boolean}
-   */
-  readonly supportsTemperature: boolean;
 }

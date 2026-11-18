@@ -1,4 +1,4 @@
-import { ChatAdapterEnum, ChatProviderEnum, MaxTokensParameterEnum } from '@manuals/shared';
+import { ChatAdapterEnum, ChatProviderEnum, LowestReasoningEffortEnum, MaxTokensParameterEnum } from '@manuals/shared';
 
 import {
   PROVIDER_DEEPSEEK_BASE_URL,
@@ -33,7 +33,9 @@ export type ChatEnvType = Pick<
 /**
  * Preset registry: resolves one provider name to its adapter, default base URL, API dialect, key and model.
  * A new provider is a new case here plus its variables in the environment schema — business code never branches
- * on the provider name. The environment schema has already checked that the provider's variables are present
+ * on the provider name. The environment schema has already checked that the provider's variables are present.
+ * What the model accepts is a fallback here: the model catalog overrides it for every model it lists. OpenAI sends no
+ * temperature by default, as its current chat models are reasoning models that reject anything but the default
  *
  * @param {ChatProviderEnum} provider
  * @param {ChatEnvType} env
@@ -46,7 +48,8 @@ export const resolveChatEndpoint = (provider: ChatProviderEnum, env: ChatEnvType
     adapter: ChatAdapterEnum.OPENAI_COMPATIBLE,
     maxTokensParameter: MaxTokensParameterEnum.MAX_TOKENS,
     supportsReasoningEffort: true,
-    supportsTemperature: true
+    supportsTemperature: true,
+    lowestReasoningEffort: LowestReasoningEffortEnum.NONE
   };
 
   switch (provider) {
@@ -63,7 +66,8 @@ export const resolveChatEndpoint = (provider: ChatProviderEnum, env: ChatEnvType
         baseURL: PROVIDER_OPENAI_BASE_URL,
         apiKey: env.OPENAI_API_KEY ?? '',
         model: env.OPENAI_CHAT_MODEL ?? '',
-        maxTokensParameter: MaxTokensParameterEnum.MAX_COMPLETION_TOKENS
+        maxTokensParameter: MaxTokensParameterEnum.MAX_COMPLETION_TOKENS,
+        supportsTemperature: false
       };
     case ChatProviderEnum.DEEPSEEK:
       return {
@@ -94,7 +98,8 @@ export const resolveChatEndpoint = (provider: ChatProviderEnum, env: ChatEnvType
         model: env.ANTHROPIC_CHAT_MODEL ?? '',
         maxTokensParameter: MaxTokensParameterEnum.MAX_TOKENS,
         supportsReasoningEffort: true,
-        supportsTemperature: true
+        supportsTemperature: true,
+        lowestReasoningEffort: LowestReasoningEffortEnum.NONE
       };
   }
 };

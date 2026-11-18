@@ -2,13 +2,12 @@ import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { APP_FILTER } from '@nestjs/core';
 
-import { SERVER_CHAT_PROVIDER_CHAIN, SERVER_EMBEDDING_PROVIDER } from '../../constants';
+import { SERVER_CHAT_ENDPOINTS, SERVER_EMBEDDING_PROVIDER } from '../../constants';
 import { EnvType } from '../config/helpers/env.helper';
 import { ProviderKeyRejectedFilter } from './filters/provider-key-rejected.filter';
 import { resolveChatEndpoints } from './helpers/chat-endpoint.helper';
-import { createChatProvider } from './helpers/chat-provider.helper';
 import { resolveEmbeddingEndpoint } from './helpers/embedding-endpoint.helper';
-import { IChatProvider } from './interfaces/chat-provider.interface';
+import { IChatEndpoint } from './interfaces/chat-endpoint.interface';
 import { IEmbeddingProvider } from './interfaces/embedding-provider.interface';
 import { ModelRepository } from './repositories/model.repository';
 import { ProviderKeyRepository } from './repositories/provider-key.repository';
@@ -41,14 +40,14 @@ const createEmbeddingProvider = (configService: ConfigService<EnvType, true>): I
   );
 
 /**
- * Builds the fallback chain of CHAT_PROVIDERS at startup; the environment schema has already rejected
+ * Resolves the fallback chain of CHAT_PROVIDERS at startup; the environment schema has already rejected
  * a chain with a missing key or model, so a misconfiguration never surfaces on the first request
  *
  * @param {ConfigService<EnvType, true>} configService
  *
- * @returns {IChatProvider[]}
+ * @returns {IChatEndpoint[]}
  */
-const createChatProviderChain = (configService: ConfigService<EnvType, true>): IChatProvider[] =>
+const createChatEndpoints = (configService: ConfigService<EnvType, true>): IChatEndpoint[] =>
   resolveChatEndpoints({
     CHAT_PROVIDERS: configService.get('CHAT_PROVIDERS', { infer: true }),
     OLLAMA_BASE_URL: configService.get('OLLAMA_BASE_URL', { infer: true }),
@@ -64,7 +63,7 @@ const createChatProviderChain = (configService: ConfigService<EnvType, true>): I
     CUSTOM_BASE_URL: configService.get('CUSTOM_BASE_URL', { infer: true }),
     CUSTOM_API_KEY: configService.get('CUSTOM_API_KEY', { infer: true }),
     CUSTOM_CHAT_MODEL: configService.get('CUSTOM_CHAT_MODEL', { infer: true })
-  }).map(createChatProvider);
+  });
 
 /**
  * Providers module. The providers of the server environment stay inside the module: other modules get the providers
@@ -73,7 +72,7 @@ const createChatProviderChain = (configService: ConfigService<EnvType, true>): I
 @Module({
   providers: [
     { provide: SERVER_EMBEDDING_PROVIDER, inject: [ConfigService], useFactory: createEmbeddingProvider },
-    { provide: SERVER_CHAT_PROVIDER_CHAIN, inject: [ConfigService], useFactory: createChatProviderChain },
+    { provide: SERVER_CHAT_ENDPOINTS, inject: [ConfigService], useFactory: createChatEndpoints },
     FallbackChatService,
     ModelRepository,
     ProviderKeyRepository,

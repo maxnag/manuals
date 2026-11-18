@@ -1,8 +1,9 @@
 import { Injectable } from '@nestjs/common';
 
-import { MaxTokensParameterEnum, ModelKindEnum } from '@manuals/shared';
+import { LowestReasoningEffortEnum, MaxTokensParameterEnum, ModelKindEnum } from '@manuals/shared';
 
 import { DatabaseService } from '../../database/services/database.service';
+import { IChatModelCapabilities } from '../interfaces/chat-model-capabilities.interface';
 import { IEmbeddingCalibration } from '../interfaces/embedding-calibration.interface';
 import { IKeyChatModel, IKeyProvider } from '../interfaces/provider-key.interface';
 
@@ -135,6 +136,13 @@ interface IChatModelRow {
   readonly supports_temperature: boolean;
 
   /**
+   * reasoning_effort the chat model takes for "no reasoning"
+   *
+   * @var {LowestReasoningEffortEnum}
+   */
+  readonly lowest_reasoning_effort: LowestReasoningEffortEnum;
+
+  /**
    * USD per 1M input tokens; NUMERIC comes back as a string
    *
    * @var {string}
@@ -246,6 +254,36 @@ export class ModelRepository {
   }
 
   /**
+   * What a chat model accepts; null when the model is not in the catalog
+   *
+   * @param {string} provider Provider code
+   * @param {string} model
+   *
+   * @returns {Promise<IChatModelCapabilities | null>}
+   */
+  async findChatCapabilities(provider: string, model: string): Promise<IChatModelCapabilities | null> {
+    const { rows } = await this.databaseService.query<
+      Pick<IChatModelRow, 'max_tokens_parameter' | 'supports_reasoning_effort' | 'supports_temperature' | 'lowest_reasoning_effort'>
+    >(
+      `SELECT m.max_tokens_parameter, m.supports_reasoning_effort, m.supports_temperature, m.lowest_reasoning_effort
+       FROM models m
+       JOIN providers p ON p.id = m.provider_id
+       WHERE p.code = $1 AND m.kind = $2 AND m.model = $3`,
+      [provider, ModelKindEnum.CHAT, model]
+    );
+    const row = rows[0];
+
+    return row === undefined
+      ? null
+      : {
+          maxTokensParameter: row.max_tokens_parameter,
+          supportsReasoningEffort: row.supports_reasoning_effort,
+          supportsTemperature: row.supports_temperature,
+          lowestReasoningEffort: row.lowest_reasoning_effort
+        };
+  }
+
+  /**
    * Providers a user can store a key of: they take keys and their default embedding model is calibrated (without
    * a threshold the "not found" guardrail would not work). Each comes with the chat models users can pick, cheapest first
    *
@@ -267,7 +305,7 @@ export class ModelRepository {
 
     const { rows: chatModels } = await this.databaseService.query<IChatModelRow>(
       `SELECT id, provider_id, model, COALESCE(label, model) AS label, is_default, max_tokens_parameter,
-              supports_reasoning_effort, supports_temperature, price_input, price_cached_input, price_output
+              supports_reasoning_effort, supports_temperature, lowest_reasoning_effort, price_input, price_cached_input, price_output
        FROM models
        WHERE kind = $1 AND selectable AND provider_id = ANY($2::smallint[])
          AND price_input IS NOT NULL AND price_output IS NOT NULL
@@ -309,6 +347,7 @@ export class ModelRepository {
       maxTokensParameter: row.max_tokens_parameter,
       supportsReasoningEffort: row.supports_reasoning_effort,
       supportsTemperature: row.supports_temperature,
+      lowestReasoningEffort: row.lowest_reasoning_effort,
       priceInput: +row.price_input,
       priceCachedInput: row.price_cached_input === null ? null : +row.price_cached_input,
       priceOutput: +row.price_output

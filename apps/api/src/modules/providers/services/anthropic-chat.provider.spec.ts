@@ -6,6 +6,7 @@ import {
   ChatAdapterEnum,
   ChatMessageRoleEnum,
   ChatProviderEnum,
+  LowestReasoningEffortEnum,
   MaxTokensParameterEnum,
   ReasoningEffortEnum
 } from '@manuals/shared';
@@ -23,7 +24,8 @@ const endpoint: IChatEndpoint = {
   model: 'claude-model',
   maxTokensParameter: MaxTokensParameterEnum.MAX_TOKENS,
   supportsReasoningEffort: true,
-  supportsTemperature: true
+  supportsTemperature: true,
+  lowestReasoningEffort: LowestReasoningEffortEnum.NONE
 };
 
 const request: ILLMRequest = {

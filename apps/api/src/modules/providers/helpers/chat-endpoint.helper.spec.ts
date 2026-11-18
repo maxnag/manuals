@@ -1,4 +1,4 @@
-import { ChatAdapterEnum, ChatProviderEnum, MaxTokensParameterEnum } from '@manuals/shared';
+import { ChatAdapterEnum, ChatProviderEnum, LowestReasoningEffortEnum, MaxTokensParameterEnum } from '@manuals/shared';
 
 import {
   PROVIDER_DEEPSEEK_BASE_URL,
@@ -41,7 +41,8 @@ describe('chat-endpoint.helper (unit)', () => {
         model,
         maxTokensParameter: MaxTokensParameterEnum.MAX_TOKENS,
         supportsReasoningEffort: true,
-        supportsTemperature: true
+        supportsTemperature: true,
+        lowestReasoningEffort: LowestReasoningEffortEnum.NONE
       });
     });
 
@@ -51,6 +52,13 @@ describe('chat-endpoint.helper (unit)', () => {
         baseURL: PROVIDER_OPENAI_BASE_URL,
         apiKey: 'sk-openai',
         maxTokensParameter: MaxTokensParameterEnum.MAX_COMPLETION_TOKENS
+      });
+    });
+
+    it('sends no temperature to OpenAI and "none" for no reasoning until the catalog says otherwise', () => {
+      expect(resolveChatEndpoint(ChatProviderEnum.OPENAI, env)).toMatchObject({
+        supportsTemperature: false,
+        lowestReasoningEffort: LowestReasoningEffortEnum.NONE
       });
     });
 
