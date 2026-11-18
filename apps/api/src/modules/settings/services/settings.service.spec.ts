@@ -10,7 +10,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
 
-import { APIErrorCodeEnum, MaxTokensParameterEnum } from '@manuals/shared';
+import { APIErrorCodeEnum, LowestReasoningEffortEnum, MaxTokensParameterEnum } from '@manuals/shared';
 
 import { DocumentsService } from '../../documents/services/documents.service';
 import { ProviderKeyRejectedError } from '../../providers/errors/provider-key-rejected.error';
@@ -36,6 +36,7 @@ const chatModel = (id: number, model: string, isDefault: boolean) => ({
   maxTokensParameter: MaxTokensParameterEnum.MAX_COMPLETION_TOKENS,
   supportsReasoningEffort: true,
   supportsTemperature: false,
+  lowestReasoningEffort: LowestReasoningEffortEnum.NONE,
   priceInput: 0.1,
   priceCachedInput: null,
   priceOutput: 0.5

@@ -71,6 +71,7 @@ const rowOf = (result: IEvalCaseResult): Record<string, string | number> => ({
   rank: result.hasRelevant ? (result.relevantRank ?? '✗') : '',
   score: result.maxScore === null ? '' : result.maxScore.toFixed(3),
   cite: mark(result.citationsCorrect),
+  'q lang': result.questionLanguage ?? '',
   lang: result.answerLanguage ?? '',
   note: [...result.missing.map(fragment => `-${fragment}`), ...result.forbidden.map(fragment => `+${fragment}`)].join(' '),
   s: result.latencyMs === null ? '' : (result.latencyMs / 1000).toFixed(1),
@@ -175,6 +176,7 @@ const main = async (): Promise<number> => {
     console.table({
       'hit@k': percent(summary.hitAtK),
       MRR: summary.mrr?.toFixed(3) ?? '—',
+      'question language': percent(summary.questionLanguage),
       ...(retrievalOnly
         ? {}
         : {

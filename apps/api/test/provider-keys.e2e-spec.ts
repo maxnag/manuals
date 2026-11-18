@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
 import { randomBytes, randomUUID } from 'node:crypto';
 
-import { MaxTokensParameterEnum } from '@manuals/shared';
+import { LowestReasoningEffortEnum, MaxTokensParameterEnum } from '@manuals/shared';
 
 import { DatabaseService } from '../src/modules/database/services/database.service';
 import { IProviderKeyBinding } from '../src/modules/providers/interfaces/provider-key.interface';
@@ -113,6 +113,26 @@ describe('Provider keys and catalog (e2e, rag_test)', () => {
     });
   });
 
+  describe('ModelRepository.findChatCapabilities()', () => {
+    it('reads what a catalog chat model accepts: gpt-5-nano takes "minimal", not "none"', async () => {
+      await expect(modelRepository.findChatCapabilities('openai', 'gpt-5-nano')).resolves.toEqual({
+        maxTokensParameter: MaxTokensParameterEnum.MAX_COMPLETION_TOKENS,
+        supportsReasoningEffort: true,
+        supportsTemperature: false,
+        lowestReasoningEffort: LowestReasoningEffortEnum.MINIMAL
+      });
+      await expect(modelRepository.findChatCapabilities('openai', 'gpt-6-luna')).resolves.toMatchObject({
+        lowestReasoningEffort: LowestReasoningEffortEnum.NONE
+      });
+    });
+
+    it('is null for a model the catalog does not list, for another provider and for an embedding model of that name', async () => {
+      await expect(modelRepository.findChatCapabilities('openai', 'gpt-4o')).resolves.toBeNull();
+      await expect(modelRepository.findChatCapabilities('gemini', 'gpt-5-nano')).resolves.toBeNull();
+      await expect(modelRepository.findChatCapabilities('openai', EMBEDDING_MODEL)).resolves.toBeNull();
+    });
+  });
+
   describe('ProviderKeyRepository', () => {
     it('stores a key encrypted and reads it back with its models; the stored bytes do not contain the key', async () => {
       await save(bindingA, lunaId);
@@ -195,8 +215,8 @@ describe('Provider keys and catalog (e2e, rag_test)', () => {
 
     it('the database refuses a chat model of another provider, whatever the code does', async () => {
       const { rows } = await databaseService.query<{ id: number }>(
-        `INSERT INTO models (provider_id, kind, model, max_tokens_parameter, supports_reasoning_effort, supports_temperature)
-         SELECT id, 'chat', 'e2e-gemini-chat', 'max_tokens', false, true FROM providers WHERE code = 'gemini'
+        `INSERT INTO models (provider_id, kind, model, max_tokens_parameter, supports_reasoning_effort, supports_temperature, lowest_reasoning_effort)
+         SELECT id, 'chat', 'e2e-gemini-chat', 'max_tokens', false, true, 'none' FROM providers WHERE code = 'gemini'
          RETURNING id`
       );
 

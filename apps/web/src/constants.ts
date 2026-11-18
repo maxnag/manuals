@@ -168,3 +168,9 @@ export const UPLOAD_BYTES_IN_MB = 1024 * 1024;
  * OpenTelemetry `service.name` of the web app: the `service_name` label its lines get in Loki
  */
 export const LOG_SERVICE_NAME = 'web';
+
+/**
+ * ISO 639-1 codes of languages written right to left. A fixed list, not Intl.Locale#getTextInfo(): Firefox does not
+ * implement it, and the direction of an answer must not depend on the browser
+ */
+export const RTL_LANGUAGES: ReadonlySet<string> = new Set(['ar', 'dv', 'fa', 'he', 'ps', 'sd', 'ug', 'ur', 'yi']);

@@ -153,6 +153,23 @@ describe('QueryAnalyzerService (unit)', () => {
       expect(translateSpy).toHaveBeenCalledWith('пиролиз', [], PROVIDERS.chat);
     });
 
+    it('never breaks the tie of a full sentence towards the documents: a Russian question to Ukrainian manuals stays Russian', async () => {
+      const question = 'На сколько часов можно отложить старт посудомойки?';
+      const translateSpy = given(
+        [
+          { language: 'ru', score: 0.834 },
+          { language: 'uk', score: 0.828 }
+        ],
+        ['uk'],
+        { sourceLanguage: 'ru', translations: [{ language: 'uk', text: 'На скільки годин можна відкласти старт посудомийки?' }] }
+      );
+
+      await expect(service.analyze({ workspaceId: WORKSPACE_ID, providers: PROVIDERS, question })).resolves.toMatchObject({
+        language: 'ru'
+      });
+      expect(translateSpy).toHaveBeenCalledWith(question, ['uk'], PROVIDERS.chat);
+    });
+
     it('leaves the language unknown and does not translate a question without enough letters', async () => {
       const translateSpy = given([], ['ru'], { sourceLanguage: null, translations: [] });
 

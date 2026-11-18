@@ -90,7 +90,9 @@ const AnswerContext = ({ response }: Readonly<{ response: IChatResponse }>): Rea
 export const ChatExchange = ({ question, category, response, error }: IChatExchangeProps): ReactNode => (
   <article className="space-y-3 rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
     <div className="flex flex-wrap items-baseline justify-between gap-2">
-      <p className="font-medium whitespace-pre-wrap">{question}</p>
+      <p dir="auto" className="min-w-0 flex-1 font-medium whitespace-pre-wrap">
+        {question}
+      </p>
       {category && <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-xs text-zinc-500 dark:bg-zinc-800">{category}</span>}
     </div>
 
@@ -108,7 +110,11 @@ export const ChatExchange = ({ question, category, response, error }: IChatExcha
           </span>
         </div>
 
-        <AnswerText text={response.answer} files={response.used_chunks.map(chunk => chunk.source_file)} />
+        <AnswerText
+          text={response.answer}
+          files={response.used_chunks.map(chunk => chunk.source_file)}
+          language={response.answer_language}
+        />
 
         {response.sources.length > 0 && (
           <div className="space-y-1">

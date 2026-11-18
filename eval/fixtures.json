@@ -337,5 +337,17 @@
     "question": "Дай рецепт борща",
     "language": "ru",
     "expected": { "behavior": "not_found" }
+  },
+  {
+    "id": "f33",
+    "kind": "multilingual",
+    "question": "На сколько часов можно отложить старт посудомойки?",
+    "language": "ru",
+    "category": "dishwasher",
+    "expected": {
+      "behavior": "answer",
+      "relevant": [{ "source": "dishwasher-fictio-clara-dw45.md", "section": "4." }],
+      "mustContain": ["24"]
+    }
   }
 ]

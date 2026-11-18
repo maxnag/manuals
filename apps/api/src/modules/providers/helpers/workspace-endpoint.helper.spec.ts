@@ -1,4 +1,4 @@
-import { ChatAdapterEnum, ChatProviderEnum, MaxTokensParameterEnum } from '@manuals/shared';
+import { ChatAdapterEnum, ChatProviderEnum, LowestReasoningEffortEnum, MaxTokensParameterEnum } from '@manuals/shared';
 
 import { PROVIDER_GEMINI_BASE_URL, PROVIDER_OPENAI_BASE_URL } from '../../../constants';
 import { resolveWorkspaceChatEndpoint, resolveWorkspaceEmbeddingEndpoint } from './workspace-endpoint.helper';
@@ -8,7 +8,8 @@ const CHAT_MODEL = {
   model: 'gpt-6-luna',
   maxTokensParameter: MaxTokensParameterEnum.MAX_COMPLETION_TOKENS,
   supportsReasoningEffort: true,
-  supportsTemperature: false
+  supportsTemperature: false,
+  lowestReasoningEffort: LowestReasoningEffortEnum.NONE
 };
 const EMBEDDING_MODEL = {
   model: 'text-embedding-3-small',

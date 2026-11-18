@@ -1,4 +1,4 @@
-import { MaxTokensParameterEnum } from '@manuals/shared';
+import { IChatModelCapabilities } from './chat-model-capabilities.interface';
 
 /**
  * Row an API key is bound to: the additional authenticated data of its encryption
@@ -55,34 +55,13 @@ export interface IEncryptedProviderKey {
 /**
  * Chat model a workspace answers with
  */
-export interface IWorkspaceChatModel {
+export interface IWorkspaceChatModel extends IChatModelCapabilities {
   /**
    * Model name, e.g. "gpt-6-luna"
    *
    * @var {string}
    */
   readonly model: string;
-
-  /**
-   * Name of the output token limit in the request
-   *
-   * @var {MaxTokensParameterEnum}
-   */
-  readonly maxTokensParameter: MaxTokensParameterEnum;
-
-  /**
-   * Whether reasoning_effort is sent
-   *
-   * @var {boolean}
-   */
-  readonly supportsReasoningEffort: boolean;
-
-  /**
-   * Whether temperature is sent
-   *
-   * @var {boolean}
-   */
-  readonly supportsTemperature: boolean;
 }
 
 /**

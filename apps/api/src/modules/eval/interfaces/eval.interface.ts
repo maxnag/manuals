@@ -263,6 +263,21 @@ export interface IEvalCaseResult {
   readonly forbidden: readonly string[];
 
   /**
+   * Language of the question as the pipeline detected it — the language it tells the model to answer in
+   *
+   * @var {string | null}
+   */
+  readonly questionLanguage: string | null;
+
+  /**
+   * Whether the pipeline detected the language of the question correctly; deterministic, unlike the answer language,
+   * which also depends on the model following the instruction
+   *
+   * @var {boolean}
+   */
+  readonly questionLanguageCorrect: boolean;
+
+  /**
    * Language the answer is written in
    *
    * @var {string | null}
@@ -397,6 +412,13 @@ export interface IEvalSummary {
    * @var {IEvalRate}
    */
   readonly completeness: IEvalRate;
+
+  /**
+   * Questions whose language the pipeline detected correctly; counted in a retrieval-only run too
+   *
+   * @var {IEvalRate}
+   */
+  readonly questionLanguage: IEvalRate;
 
   /**
    * Answers in the language of the question

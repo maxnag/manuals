@@ -7,7 +7,7 @@ import {
   QUERY_TRANSLATION_MAX_LANGUAGES
 } from '../../../constants';
 import { LanguageDetectorService } from '../../language/services/language-detector.service';
-import { pickDocumentLanguages, pickQueryLanguage } from '../helpers/query-language.helper';
+import { pickDocumentLanguages, pickTextLanguage } from '../helpers/query-language.helper';
 import { IAnalyzedQuery, IQueryAnalysisRequest } from '../interfaces/query.interface';
 import { SearchRepository } from '../repositories/search.repository';
 import { QueryTranslatorService } from './query-translator.service';
@@ -37,8 +37,10 @@ export class QueryAnalyzerService {
   ) {}
 
   /**
-   * Analyses a question. The model translating the question also names its language; on a short question that name wins
-   * over the detector's guess, on a full sentence the detector wins
+   * Analyses a question. On a short question the detector's near tie is broken in favour of a document language, and the
+   * language the translating model names wins over the detector's guess. A full sentence is never tie-broken towards the
+   * documents: a Russian question to a Ukrainian manual scores ru 0.839 / uk 0.829 and would be answered in Ukrainian;
+   * only the alphabets break its near tie of Russian, Ukrainian and Belarusian
    *
    * @param {IQueryAnalysisRequest} request
    *
@@ -50,11 +52,12 @@ export class QueryAnalyzerService {
       await this.searchRepository.findLanguages(request.workspaceId, request.category),
       LANGUAGE_WORKSPACE_MIN_LEADER_SHARE
     );
-    const detected = pickQueryLanguage(this.languageDetectorService.rank(question), documentLanguages, LANGUAGE_QUERY_TIE_MARGIN);
+    const ranking = this.languageDetectorService.rank(question);
+    const short = question.replaceAll(/\P{L}/gu, '').length < LANGUAGE_QUERY_RELIABLE_MIN_LETTERS;
+    const detected = pickTextLanguage(question, ranking, short ? documentLanguages : [], LANGUAGE_QUERY_TIE_MARGIN);
     const targets =
       detected === null || documentLanguages.includes(detected) ? [] : documentLanguages.slice(0, QUERY_TRANSLATION_MAX_LANGUAGES);
     const { sourceLanguage, translations } = await this.queryTranslatorService.translate(question, targets, request.providers.chat);
-    const short = question.replaceAll(/\P{L}/gu, '').length < LANGUAGE_QUERY_RELIABLE_MIN_LETTERS;
     const language = short ? (sourceLanguage ?? detected) : detected;
 
     this.logger.debug({

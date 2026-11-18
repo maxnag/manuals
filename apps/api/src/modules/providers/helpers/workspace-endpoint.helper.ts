@@ -76,7 +76,8 @@ export const resolveWorkspaceChatEndpoint = (provider: string, chatModel: IWorks
   model: chatModel.model,
   maxTokensParameter: chatModel.maxTokensParameter,
   supportsReasoningEffort: chatModel.supportsReasoningEffort,
-  supportsTemperature: chatModel.supportsTemperature
+  supportsTemperature: chatModel.supportsTemperature,
+  lowestReasoningEffort: chatModel.lowestReasoningEffort
 });
 
 /**
