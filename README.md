@@ -13,7 +13,8 @@ LangChain or LlamaIndex. Any LLM or embedding provider can be plugged in; local 
   copied from the manual, never invented.
 - **Any language, both ways.** A question in Ukrainian finds an English manual, a Russian one finds a German error
   table: the question is translated into the languages of the documents before the search, and the answer comes back
-  in the language of the question — even one no manual is written in.
+  in the language of the question — even one no manual is written in. Close languages are told apart: a Russian
+  question to a Ukrainian manual is answered in Russian. Hebrew and Arabic answers are shown right to left.
 - **Honest "not found".** When nothing in the manuals is similar enough, the model is not called at all. Guardrails
   catch error codes that no manual mentions, questions that fit several appliances (a clarifying question comes back)
   and answers that cite numbers or codes missing from the context.
@@ -42,6 +43,8 @@ Question ─► detect its language ─► translate into the languages of the d
 | Size of a chunk in tokens, tables kept whole | An error-code table split in half answers nothing |
 | One `vector` column without a dimension, a partial HNSW index per model | Embedding models can be switched and compared without a migration |
 | Threshold per embedding model, calibrated by the eval | Similarities of different models are not comparable |
+| Near ties of close languages are broken by their alphabets, never by the language of the documents on a full sentence | Russian and Ukrainian score within 0.01 of each other; leaning to the manual's language answered Russian questions in Ukrainian |
+| What a chat model accepts (temperature, the lowest reasoning effort, the name of the token limit) lives in the model catalog | Models of one provider differ: `gpt-5-nano` rejects `reasoning_effort: none`, `gpt-6` models reject `minimal` |
 | Fragments go to the model as tagged data, never as instructions | A manual (an uploaded PDF) can contain a prompt injection |
 | The browser talks to a Next.js backend-for-frontend | The session token stays in an httpOnly cookie, out of reach of page scripts |
 
@@ -56,6 +59,10 @@ off-topic) and 14 questions over real appliance manuals (not in the repository),
 | Expected behaviour / on traps | 97% / 91% | 93% / 100% |
 | Answers with citations / without hallucinations | 100% / 100% | 91% / 100% |
 | Answer in the language of the question | 100% | 100% |
+
+The eval reports the language of the question as the pipeline detected it apart from the language of the answer: the
+first is deterministic and catches detection bugs even with `--retrieval-only`, the second also depends on the model
+following the instruction.
 
 The similarity threshold `0.55` comes from the same eval: answerable questions score at least 0.61, unrelated ones at
 most 0.52.
@@ -100,7 +107,7 @@ openssl rand -base64 48              # paste the output into AUTH_JWT_SECRET
 | **Session secret** | `AUTH_JWT_SECRET` | **Always** — the template value is public. At least 32 characters |
 | Session lifetime | `AUTH_SESSION_TTL_DAYS` | Days a user stays signed in without visiting; the web app renews the token after half of that (default 30) |
 | Chat model | `OLLAMA_CHAT_MODEL` | To use another local model than `qwen3.8:27b-mlx` (any model pulled into Ollama) |
-| Cloud chat providers | `CHAT_PROVIDERS`, `<PROVIDER>_API_KEY`, `<PROVIDER>_CHAT_MODEL` | Optional. A fallback chain, tried left to right, e.g. `CHAT_PROVIDERS=anthropic,ollama` with `ANTHROPIC_API_KEY` and `ANTHROPIC_CHAT_MODEL` |
+| Cloud chat providers | `CHAT_PROVIDERS`, `<PROVIDER>_API_KEY`, `<PROVIDER>_CHAT_MODEL` | Optional. A fallback chain, tried left to right, e.g. `CHAT_PROVIDERS=anthropic,ollama` with `ANTHROPIC_API_KEY` and `ANTHROPIC_CHAT_MODEL`. What the model accepts comes from the model catalog (`models`); a model the catalog does not list gets the defaults of its provider and a warning in the log |
 | Ports | `POSTGRES_PORT` + port in `DATABASE_URL`, `DATABASE_URL_TEST` | When 5432 is taken — both must match |
 | | `REDIS_PORT` + port in `REDIS_URL` | When 6579 is taken — both must match |
 | | `API_PORT` + port in `API_URL` | When 3001 is taken — both must match |
