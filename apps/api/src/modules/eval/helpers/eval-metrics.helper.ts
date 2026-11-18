@@ -223,6 +223,7 @@ export const summarize = (cases: readonly IEvalCase[], results: readonly IEvalCa
     citations: rateOf(generated.filter(result => result.citationsCorrect !== null).map(result => result.citationsCorrect === true)),
     noHallucination: rateOf(generated.map(result => result.hallucination === false)),
     completeness: rateOf(generated.filter(result => requiredIds.has(result.id)).map(result => result.missing.length === 0)),
+    questionLanguage: rateOf(results.map(result => result.questionLanguageCorrect)),
     language: rateOf(generated.map(result => result.languageCorrect === true)),
     passed: rateOf(generated.map(result => result.passed === true)),
     avgLatencyMs: meanOf(generated.flatMap(result => (result.latencyMs === null ? [] : [result.latencyMs])))

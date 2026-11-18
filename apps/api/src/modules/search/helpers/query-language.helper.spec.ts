@@ -1,12 +1,13 @@
-import { pickDocumentLanguages, pickQueryLanguage } from './query-language.helper';
+import { pickDocumentLanguages, pickTextLanguage } from './query-language.helper';
 
 const MARGIN = 0.02;
 const MIN_LEADER_SHARE = 0.1;
 
-describe('pickQueryLanguage() (unit)', () => {
+describe('pickTextLanguage() (unit)', () => {
   it('keeps the best language when the documents are written in it', () => {
     expect(
-      pickQueryLanguage(
+      pickTextLanguage(
+        '',
         [
           { language: 'ru', score: 0.83 },
           { language: 'uk', score: 0.83 }
@@ -19,7 +20,8 @@ describe('pickQueryLanguage() (unit)', () => {
 
   it('breaks a near tie in favour of a document language ("пиролиз": bg / ru)', () => {
     expect(
-      pickQueryLanguage(
+      pickTextLanguage(
+        '',
         [
           { language: 'bg', score: 0.82 },
           { language: 'sr', score: 0.82 },
@@ -37,13 +39,14 @@ describe('pickQueryLanguage() (unit)', () => {
       { language: 'en', score: second }
     ];
 
-    expect(pickQueryLanguage(ranking(0.73), ['en'], MARGIN)).toBe('en');
-    expect(pickQueryLanguage(ranking(0.72), ['en'], MARGIN)).toBe('es');
+    expect(pickTextLanguage('', ranking(0.73), ['en'], MARGIN)).toBe('en');
+    expect(pickTextLanguage('', ranking(0.72), ['en'], MARGIN)).toBe('es');
   });
 
   it('keeps a clear winner no document is written in: that question needs translating (be / uk)', () => {
     expect(
-      pickQueryLanguage(
+      pickTextLanguage(
+        '',
         [
           { language: 'be', score: 0.84 },
           { language: 'uk', score: 0.79 }
@@ -55,11 +58,96 @@ describe('pickQueryLanguage() (unit)', () => {
   });
 
   it('keeps the best language when the workspace has no documents', () => {
-    expect(pickQueryLanguage([{ language: 'pl', score: 0.8 }], [], MARGIN)).toBe('pl');
+    expect(pickTextLanguage('', [{ language: 'pl', score: 0.8 }], [], MARGIN)).toBe('pl');
+  });
+
+  it('drops a language whose alphabet lacks a letter of the text: a Ukrainian answer at the margin stays Ukrainian', () => {
+    expect(
+      pickTextLanguage(
+        'Посудомийна машина. Відкладений старт можна встановити від 1 до 24 годин.',
+        [
+          { language: 'uk', score: 0.822 },
+          { language: 'ru', score: 0.802 }
+        ],
+        ['ru'],
+        MARGIN
+      )
+    ).toBe('uk');
+  });
+
+  it('lets the preferred language win a near tie its letters allow (a short Russian answer: bg / ru)', () => {
+    expect(
+      pickTextLanguage(
+        'Посудомойка Clara DW45: задержка старта доступна от 1 до 24 часов.',
+        [
+          { language: 'bg', score: 0.817 },
+          { language: 'ru', score: 0.816 },
+          { language: 'uk', score: 0.807 }
+        ],
+        ['ru'],
+        MARGIN
+      )
+    ).toBe('ru');
+  });
+
+  it('without a hint, takes the best tied language the letters allow (a dead heat uk / ru on a sentence with "ы")', () => {
+    expect(
+      pickTextLanguage(
+        'Сколько соли засыпать, чтобы машина работала?',
+        [
+          { language: 'uk', score: 0.834 },
+          { language: 'ru', score: 0.834 }
+        ],
+        [],
+        MARGIN
+      )
+    ).toBe('ru');
+  });
+
+  it('takes no evidence from a missing letter: a Ukrainian sentence without і ї є stays Ukrainian', () => {
+    expect(
+      pickTextLanguage(
+        'Як розморозити холодильник?',
+        [
+          { language: 'uk', score: 0.81 },
+          { language: 'ru', score: 0.8 }
+        ],
+        [],
+        MARGIN
+      )
+    ).toBe('uk');
+  });
+
+  it('applies the letters only inside a near tie: a clear winner stays', () => {
+    expect(
+      pickTextLanguage(
+        'Сколько соли засыпать, чтобы машина работала?',
+        [
+          { language: 'uk', score: 0.84 },
+          { language: 'ru', score: 0.79 }
+        ],
+        ['ru'],
+        MARGIN
+      )
+    ).toBe('uk');
+  });
+
+  it('keeps the best language when the letters rule out every tied one (a mixed ru / uk text)', () => {
+    expect(
+      pickTextLanguage(
+        'Фильтр чистіть щотижня, иначе вода не уйдёт',
+        [
+          { language: 'ru', score: 0.82 },
+          { language: 'uk', score: 0.81 }
+        ],
+        ['uk'],
+        MARGIN
+      )
+    ).toBe('ru');
   });
 
   it('is null when the detector could not tell', () => {
-    expect(pickQueryLanguage([], ['ru'], MARGIN)).toBeNull();
+    expect(pickTextLanguage('', [], ['ru'], MARGIN)).toBeNull();
   });
 });
 

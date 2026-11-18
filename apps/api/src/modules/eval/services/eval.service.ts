@@ -3,10 +3,12 @@ import { ConfigService } from '@nestjs/config';
 
 import { GuardrailCodeEnum, IChatResponse, ISource } from '@manuals/shared';
 
+import { LANGUAGE_QUERY_TIE_MARGIN } from '../../../constants';
 import { ChatService } from '../../chat/services/chat.service';
 import { EnvType } from '../../config/helpers/env.helper';
 import { LanguageDetectorService } from '../../language/services/language-detector.service';
 import { WorkspaceProvidersService } from '../../providers/services/workspace-providers.service';
+import { pickTextLanguage } from '../../search/helpers/query-language.helper';
 import { RetrievalService } from '../../search/services/retrieval.service';
 import {
   checkCitations,
@@ -79,12 +81,14 @@ export class EvalService {
   async evaluate(evalCase: IEvalCase, options: IEvalOptions): Promise<IEvalCaseResult> {
     const query = { workspaceId: options.workspaceId, question: evalCase.question, category: evalCase.category };
     const providers = await this.workspaceProvidersService.forWorkspace(options.workspaceId);
-    const { chunks, maxScore } = await this.retrievalService.find({ ...query, providers });
+    const { analyzed, chunks, maxScore } = await this.retrievalService.find({ ...query, providers });
     const retrieval = {
       id: evalCase.id,
       kind: evalCase.kind,
       expectedBehavior: evalCase.expected.behavior,
       maxScore,
+      questionLanguage: analyzed.language,
+      questionLanguageCorrect: analyzed.language === evalCase.language,
       relevantRank: findRelevantRank(chunks, evalCase.expected.relevant),
       hasRelevant: evalCase.expected.relevant.length > 0,
       retrieved: chunks.map(chunk => ({
@@ -124,7 +128,7 @@ export class EvalService {
     const missing = filterFragments(response.answer, evalCase.expected.mustContain, false);
     const forbidden = filterFragments(response.answer, evalCase.expected.mustNotContain, true);
     const hallucination = response.guardrail === GuardrailCodeEnum.HALLUCINATION_SUSPECTED || forbidden.length > 0;
-    const answerLanguage = this.languageOf(response);
+    const answerLanguage = this.languageOf(response, evalCase.language);
     const languageCorrect = answerLanguage === evalCase.language;
 
     return {
@@ -148,16 +152,23 @@ export class EvalService {
 
   /**
    * Language of the answer. A "not found" answer is the fixed phrase in the detected language of the question —
-   * too short to detect reliably (uk / bg tie), so that language is taken as is
+   * too short to detect reliably (uk / bg tie), so that language is taken as is. Any other answer is detected by the rule
+   * the questions are, with the expected language preferred in a near tie: a short Russian answer scores bg 0.817 /
+   * ru 0.816 and counts as Russian, while a Ukrainian one at uk 0.822 / ru 0.802 contains "і" and stays Ukrainian
    *
    * @param {IChatResponse} response
+   * @param {string} expected ISO 639-1 language of the question
    *
    * @returns {string | null}
    */
-  private languageOf(response: IChatResponse): string | null {
-    return isNotFoundGuardrail(response.guardrail)
-      ? response.answer_language
-      : this.languageDetectorService.detect(stripCitations(response.answer));
+  private languageOf(response: IChatResponse, expected: string): string | null {
+    if (isNotFoundGuardrail(response.guardrail)) {
+      return response.answer_language;
+    }
+
+    const text = stripCitations(response.answer);
+
+    return pickTextLanguage(text, this.languageDetectorService.rank(text), [expected], LANGUAGE_QUERY_TIE_MARGIN);
   }
 
   /**

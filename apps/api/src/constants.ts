@@ -256,14 +256,15 @@ export const SEARCH_DUPLICATE_SIMILARITY_DEFAULT = 0.86;
 /**
  * Detector scores of a short question this close to the best one count as a tie, broken in favour of a language the
  * workspace documents are written in. Measured on fixture questions: wrong guesses tie with the right language
- * (uk / bg 0.82 / 0.82, en / es 0.75 / 0.75), real differences are ≥ 0.04 (be / uk 0.84 / 0.79)
+ * (uk / bg 0.82 / 0.82, en / es 0.75 / 0.75). A full sentence is never tie-broken towards the documents: Russian and
+ * Ukrainian stay this close on most fixture sentences (ru / uk 0.839 / 0.829), and their tie is broken by the alphabets
  */
 export const LANGUAGE_QUERY_TIE_MARGIN = 0.02;
 
 /**
  * Below this many letters the detector's language of a question is a guess, and the language named by the translation
- * model wins. Above it the detector wins: on full sentences it was right on every probe, while the model once took
- * a Belarusian sentence for Ukrainian; its mistakes were all on one or two words ("E-5 piekarnik" → Latvian)
+ * model wins. Above it the detector wins, with East Slavic ties broken by the alphabets: the model once took a Belarusian
+ * sentence for Ukrainian, and its own mistakes were all on one or two words ("E-5 piekarnik" → Latvian)
  */
 export const LANGUAGE_QUERY_RELIABLE_MIN_LETTERS = 20;
 
