@@ -370,6 +370,8 @@ To use it from another MCP client, run `node --env-file-if-exists=.env apps/api/
 ```bash
 pnpm test                 # unit tests: API and web, no database or network
 pnpm test:e2e             # API end-to-end tests on the rag_test database (pnpm db:migrate:test first)
+pnpm test:coverage        # unit tests with coverage → coverage/api, coverage/web; fails below the thresholds, as CI does
+pnpm test:coverage:e2e    # end-to-end tests with coverage → coverage/api-e2e (the SQL of the repositories)
 pnpm typecheck && pnpm lint && pnpm prettier
 pnpm eval                 # answer quality on eval/fixtures.json; --retrieval-only for search metrics in seconds
 pnpm ingest -- --help     # index manuals from the command line

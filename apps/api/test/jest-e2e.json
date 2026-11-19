@@ -5,5 +5,7 @@
   "transform": {
     "^.+\\.ts$": "ts-jest"
   },
-  "testEnvironment": "node"
+  "testEnvironment": "node",
+  "coverageDirectory": "<rootDir>/../../coverage/api-e2e",
+  "collectCoverageFrom": ["src/**/*.ts", "!src/**/*.spec.ts", "!src/**/interfaces/**", "!src/*.ts", "!src/**/*.module.ts"]
 }
