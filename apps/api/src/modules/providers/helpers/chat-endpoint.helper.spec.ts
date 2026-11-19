@@ -74,6 +74,35 @@ describe('chat-endpoint.helper (unit)', () => {
     });
   });
 
+  describe('a provider without its variables', () => {
+    const empty: ChatEnvType = { CHAT_PROVIDERS: [], OLLAMA_BASE_URL: 'http://localhost:11434/v1' };
+
+    it.each([
+      ChatProviderEnum.OLLAMA,
+      ChatProviderEnum.OPENAI,
+      ChatProviderEnum.DEEPSEEK,
+      ChatProviderEnum.GEMINI,
+      ChatProviderEnum.ANTHROPIC
+    ])('resolves %s with an empty model, for the env validation to report, not undefined', provider => {
+      expect(resolveChatEndpoint(provider, empty).model).toBe('');
+    });
+
+    it.each([ChatProviderEnum.OPENAI, ChatProviderEnum.DEEPSEEK, ChatProviderEnum.GEMINI, ChatProviderEnum.ANTHROPIC])(
+      'resolves %s with an empty key',
+      provider => {
+        expect(resolveChatEndpoint(provider, empty).apiKey).toBe('');
+      }
+    );
+
+    it('resolves custom with an empty base URL and the placeholder key: a local server may need none', () => {
+      expect(resolveChatEndpoint(ChatProviderEnum.CUSTOM, empty)).toMatchObject({
+        baseURL: '',
+        apiKey: PROVIDER_PLACEHOLDER_API_KEY,
+        model: ''
+      });
+    });
+  });
+
   describe('resolveChatEndpoints()', () => {
     it('keeps the order of CHAT_PROVIDERS', () => {
       const chain = [ChatProviderEnum.ANTHROPIC, ChatProviderEnum.OLLAMA, ChatProviderEnum.CUSTOM];

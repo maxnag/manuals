@@ -184,6 +184,36 @@ describe('Ingestion repositories (e2e, rag_test)', () => {
       await expect(documentRepository.readEmbeddingCache(DEFAULT_WORKSPACE_ID, 'oven.md', modelId)).resolves.toEqual(new Map());
     });
 
+    describe('findFile()', () => {
+      it('gives the file name and content hash of a document of the workspace', async () => {
+        const documentId = await documentRepository.replace(replacement());
+
+        await expect(documentRepository.findFile(DEFAULT_WORKSPACE_ID, documentId)).resolves.toEqual({
+          source_file: 'oven.md',
+          file_hash: 'file-hash-1'
+        });
+      });
+
+      it('never gives the file of a document of another workspace', async () => {
+        const documentId = await documentRepository.replace(replacement({ workspaceId: OTHER_WORKSPACE_ID }));
+
+        await expect(documentRepository.findFile(DEFAULT_WORKSPACE_ID, documentId)).resolves.toBeNull();
+        await expect(documentRepository.findFile(OTHER_WORKSPACE_ID, documentId)).resolves.toMatchObject({ source_file: 'oven.md' });
+      });
+
+      it('gives nothing for an unknown document', async () => {
+        await expect(documentRepository.findFile(DEFAULT_WORKSPACE_ID, '2c4e6a8b-0d1f-4a3c-9e5b-7d9f1b3d5f70')).resolves.toBeNull();
+      });
+
+      it('gives the hash of the current version after a new version replaces the file', async () => {
+        const documentId = await documentRepository.replace(replacement());
+
+        await documentRepository.replace(replacement({ fileHash: 'file-hash-2' }));
+
+        await expect(documentRepository.findFile(DEFAULT_WORKSPACE_ID, documentId)).resolves.toMatchObject({ file_hash: 'file-hash-2' });
+      });
+    });
+
     it('keeps the same file in two workspaces independently', async () => {
       await documentRepository.replace(replacement());
       await documentRepository.replace(replacement({ workspaceId: OTHER_WORKSPACE_ID }));

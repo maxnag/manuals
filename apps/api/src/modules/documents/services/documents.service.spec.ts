@@ -1,8 +1,18 @@
 import { createMock } from '@golevelup/ts-jest';
 import { getQueueToken } from '@nestjs/bullmq';
-import { BadRequestException, ConflictException, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  HttpStatus,
+  Logger,
+  NotFoundException,
+  ServiceUnavailableException,
+  StreamableFile
+} from '@nestjs/common';
+import type { StreamableHandlerResponse } from '@nestjs/common/file-stream/interfaces';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Queue } from 'bullmq';
+import { Readable } from 'node:stream';
 
 import { DocumentStatusEnum, IDocument } from '@manuals/shared';
 
@@ -16,6 +26,16 @@ import { DocumentsService } from './documents.service';
 const WORKSPACE_ID = '7b1f0c1e-3c55-4c43-9c43-2d5a8f1e9a10';
 const PDF = Buffer.from('%PDF-1.4\n% test\n');
 const REQUEST_ID = '3f2a9c4e-8d1b-4e6f-a7c5-0b9e2d4f6a81';
+const DOCUMENT_ID = '2c4e6a8b-0d1f-4a3c-9e5b-7d9f1b3d5f70';
+const FILE_HASH = '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08';
+const ETAG = `"${FILE_HASH}"`;
+const FILE_SIZE = 1000;
+
+/**
+ * Response of the file route as a stream error handler sees it
+ */
+const responseOf = (state: Partial<StreamableHandlerResponse>): StreamableHandlerResponse =>
+  createMock<StreamableHandlerResponse>({ destroyed: false, headersSent: false, statusCode: 200, ...state });
 
 /**
  * Document of the workspace
@@ -212,6 +232,181 @@ describe('DocumentsService (unit)', () => {
       jest.spyOn(documentRepository, 'findById').mockResolvedValue(documentOf('doc-1', DocumentStatusEnum.PROCESSING));
 
       await expect(service.delete(WORKSPACE_ID, 'doc-1')).rejects.toBeInstanceOf(ConflictException);
+    });
+  });
+
+  describe('readFile()', () => {
+    let streamSpy: jest.SpyInstance;
+
+    beforeEach(() => {
+      jest.spyOn(documentRepository, 'findFile').mockResolvedValue({ source_file: 'Інструкція.pdf', file_hash: FILE_HASH });
+      jest.spyOn(fileStorage, 'size').mockResolvedValue(FILE_SIZE);
+      streamSpy = jest.spyOn(fileStorage, 'stream').mockReturnValue(Readable.from([Buffer.from('%PDF')]));
+      jest.spyOn(Logger.prototype, 'debug').mockImplementation();
+    });
+
+    it('sends the whole file with its version, caching and safety headers', async () => {
+      const answer = await service.readFile(WORKSPACE_ID, DOCUMENT_ID, { download: false });
+
+      expect(answer.status).toBe(HttpStatus.OK);
+      expect(answer.headers).toEqual({
+        'Accept-Ranges': 'bytes',
+        ETag: ETAG,
+        'Cache-Control': 'private, no-cache',
+        'Content-Security-Policy': 'sandbox',
+        'X-Content-Type-Options': 'nosniff'
+      });
+      expect(answer.file).toBeInstanceOf(StreamableFile);
+      expect(answer.file?.getHeaders()).toEqual({
+        type: 'application/pdf',
+        disposition: `inline; filename="__________.pdf"; filename*=UTF-8''%D0%86%D0%BD%D1%81%D1%82%D1%80%D1%83%D0%BA%D1%86%D1%96%D1%8F.pdf`,
+        length: FILE_SIZE
+      });
+      expect(streamSpy).toHaveBeenCalledWith(`${WORKSPACE_ID}/${DOCUMENT_ID}.pdf`, undefined);
+    });
+
+    it('reads the document and its file only in the workspace of the session', async () => {
+      const findFileSpy = jest.spyOn(documentRepository, 'findFile');
+      const sizeSpy = jest.spyOn(fileStorage, 'size');
+
+      await service.readFile(WORKSPACE_ID, DOCUMENT_ID, { download: false });
+
+      expect(findFileSpy).toHaveBeenCalledWith(WORKSPACE_ID, DOCUMENT_ID);
+      expect(sizeSpy).toHaveBeenCalledWith(`${WORKSPACE_ID}/${DOCUMENT_ID}.pdf`);
+    });
+
+    it('saves the file as an attachment when a download is asked', async () => {
+      const answer = await service.readFile(WORKSPACE_ID, DOCUMENT_ID, { download: true });
+
+      expect(answer.file?.getHeaders().disposition).toMatch(/^attachment; /);
+    });
+
+    it('sends one byte range with 206, its Content-Range and its length', async () => {
+      const answer = await service.readFile(WORKSPACE_ID, DOCUMENT_ID, { range: 'bytes=0-99', download: false });
+
+      expect(answer.status).toBe(HttpStatus.PARTIAL_CONTENT);
+      expect(answer.headers['Content-Range']).toBe(`bytes 0-99/${FILE_SIZE}`);
+      expect(answer.file?.getHeaders().length).toBe(100);
+      expect(streamSpy).toHaveBeenCalledWith(`${WORKSPACE_ID}/${DOCUMENT_ID}.pdf`, { start: 0, end: 99 });
+    });
+
+    it('answers 416 with the size of the file for a range past its end, without a body', async () => {
+      const answer = await service.readFile(WORKSPACE_ID, DOCUMENT_ID, { range: `bytes=${FILE_SIZE}-`, download: false });
+
+      expect(answer.status).toBe(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE);
+      expect(answer.headers['Content-Range']).toBe(`bytes */${FILE_SIZE}`);
+      expect(answer.file).toBeNull();
+      expect(streamSpy).not.toHaveBeenCalled();
+    });
+
+    it('sends the whole file for a range it does not serve (several ranges)', async () => {
+      const answer = await service.readFile(WORKSPACE_ID, DOCUMENT_ID, { range: 'bytes=0-9,20-29', download: false });
+
+      expect(answer.status).toBe(HttpStatus.OK);
+      expect(answer.file?.getHeaders().length).toBe(FILE_SIZE);
+    });
+
+    it('answers 304 without a body when the copy of the client is current', async () => {
+      const answer = await service.readFile(WORKSPACE_ID, DOCUMENT_ID, { ifNoneMatch: `W/${ETAG}`, download: false });
+
+      expect(answer.status).toBe(HttpStatus.NOT_MODIFIED);
+      expect(answer.headers.ETag).toBe(ETAG);
+      expect(answer.file).toBeNull();
+      expect(streamSpy).not.toHaveBeenCalled();
+    });
+
+    it('checks If-None-Match before the range: a current copy needs no bytes at all', async () => {
+      const answer = await service.readFile(WORKSPACE_ID, DOCUMENT_ID, { ifNoneMatch: ETAG, range: 'bytes=0-9', download: false });
+
+      expect(answer.status).toBe(HttpStatus.NOT_MODIFIED);
+    });
+
+    it('sends the range while If-Range names the current version', async () => {
+      const answer = await service.readFile(WORKSPACE_ID, DOCUMENT_ID, { range: 'bytes=0-9', ifRange: ETAG, download: false });
+
+      expect(answer.status).toBe(HttpStatus.PARTIAL_CONTENT);
+    });
+
+    it('sends the whole new version when If-Range names an old one, so no parts of two versions mix', async () => {
+      const answer = await service.readFile(WORKSPACE_ID, DOCUMENT_ID, { range: 'bytes=0-9', ifRange: '"old"', download: false });
+
+      expect(answer.status).toBe(HttpStatus.OK);
+      expect(answer.headers['Content-Range']).toBeUndefined();
+      expect(answer.file?.getHeaders().length).toBe(FILE_SIZE);
+    });
+
+    it('answers 404 for a document that is not in the workspace, without looking for a file', async () => {
+      jest.spyOn(documentRepository, 'findFile').mockResolvedValue(null);
+      const sizeSpy = jest.spyOn(fileStorage, 'size');
+
+      await expect(service.readFile(WORKSPACE_ID, DOCUMENT_ID, { download: false })).rejects.toBeInstanceOf(NotFoundException);
+      expect(sizeSpy).not.toHaveBeenCalled();
+    });
+
+    it('answers 404 for a document whose file is not stored', async () => {
+      jest.spyOn(fileStorage, 'size').mockResolvedValue(null);
+
+      await expect(service.readFile(WORKSPACE_ID, DOCUMENT_ID, { download: false })).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('lets a storage failure other than a missing file through', async () => {
+      jest.spyOn(fileStorage, 'size').mockRejectedValue(new Error('EACCES'));
+
+      await expect(service.readFile(WORKSPACE_ID, DOCUMENT_ID, { download: false })).rejects.toThrow('EACCES');
+    });
+
+    describe('a stream that fails', () => {
+      const failure = new Error('EIO: /var/uploads/secret-name.pdf');
+
+      it('answers 500 without the error, when nothing is sent yet', async () => {
+        const answer = await service.readFile(WORKSPACE_ID, DOCUMENT_ID, { download: false });
+        const response = responseOf({});
+        const endSpy = jest.spyOn(response, 'end');
+        const sendSpy = jest.spyOn(response, 'send');
+
+        answer.file?.errorHandler(failure, response);
+
+        expect(response.statusCode).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
+        expect(endSpy).toHaveBeenCalledWith();
+        expect(sendSpy).not.toHaveBeenCalled();
+      });
+
+      it('cuts the connection when part of the file is already sent', async () => {
+        const answer = await service.readFile(WORKSPACE_ID, DOCUMENT_ID, { download: false });
+        const response = responseOf({ headersSent: true });
+        const destroySpy = jest.spyOn(response, 'destroy');
+        const endSpy = jest.spyOn(response, 'end');
+
+        answer.file?.errorHandler(failure, response);
+
+        expect(destroySpy).toHaveBeenCalled();
+        expect(endSpy).not.toHaveBeenCalled();
+      });
+
+      it('does nothing more on a connection the client has closed', async () => {
+        const answer = await service.readFile(WORKSPACE_ID, DOCUMENT_ID, { download: false });
+        const response = responseOf({ destroyed: true });
+        const endSpy = jest.spyOn(response, 'end');
+        const destroySpy = jest.spyOn(response, 'destroy');
+
+        answer.file?.errorHandler(failure, response);
+
+        expect(endSpy).not.toHaveBeenCalled();
+        expect(destroySpy).not.toHaveBeenCalled();
+        expect(response.statusCode).toBe(HttpStatus.OK);
+      });
+
+      it('logs the failure by document id and reason as a warning, not the error object', async () => {
+        const warnSpy = jest.spyOn(Logger.prototype, 'warn');
+        const answer = await service.readFile(WORKSPACE_ID, DOCUMENT_ID, { download: false });
+
+        answer.file?.errorLogger(failure);
+        answer.file?.errorHandler(failure, responseOf({}));
+
+        expect(warnSpy).toHaveBeenCalledTimes(2);
+        expect(warnSpy).toHaveBeenCalledWith(expect.objectContaining({ document_id: DOCUMENT_ID, reason: failure.message }));
+        expect(warnSpy.mock.calls.every(([entry]) => typeof entry === 'object' && !(entry instanceof Error))).toBe(true);
+      });
     });
   });
 });

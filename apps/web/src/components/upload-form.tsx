@@ -66,8 +66,8 @@ export const UploadForm = ({ categories, onUploaded, processing, blocked = false
           }`}>
           <input type="file" accept="application/pdf,.pdf" className="sr-only" onChange={event => pickFile(event.target.files?.[0])} />
           {file ? (
-            <span className="font-medium">
-              {file.name} <span className="text-zinc-500">({(file.size / UPLOAD_BYTES_IN_MB).toFixed(1)} MB)</span>
+            <span className="max-w-full font-medium wrap-anywhere">
+              {file.name} <span className="whitespace-nowrap text-zinc-500">({(file.size / UPLOAD_BYTES_IN_MB).toFixed(1)} MB)</span>
             </span>
           ) : (
             <>

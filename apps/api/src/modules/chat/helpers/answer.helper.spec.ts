@@ -1,7 +1,7 @@
 import { ChunkTypeEnum } from '@manuals/shared';
 
 import { IRankedChunk } from '../../search/interfaces/search.interface';
-import { buildAnswerMessage, findUnsupportedCodes, isNotFound, notFoundAnswer, renderCitations } from './answer.helper';
+import { buildAnswerMessage, findUnsupportedCodes, isNotFound, notFoundAnswer, renderCitations, toSource } from './answer.helper';
 
 /**
  * Ranked chunk with overrides
@@ -66,6 +66,22 @@ describe('answer.helper (unit)', () => {
     );
     expect(rendered.cited).toEqual([oven, hob]);
     expect(rendered.invalid).toEqual([7]);
+  });
+
+  it('gives a source the id of its manual, so the answer can link to the file, and its first page', () => {
+    expect(toSource(hob)).toEqual({
+      document_id: 'doc',
+      source_file: 'hob.pdf',
+      page: 12,
+      section: '5. Use › 5.11 Child lock',
+      category: 'oven',
+      language: 'ru',
+      score: 0.7
+    });
+  });
+
+  it('gives a source of a format without pages no page, its section is the place', () => {
+    expect(toSource(oven)).toMatchObject({ document_id: 'doc', page: null, section: '6. Коды ошибок' });
   });
 
   it('finds codes of the answer that no fragment contains, accepting model names from the title', () => {

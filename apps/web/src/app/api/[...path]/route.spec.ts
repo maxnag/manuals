@@ -216,6 +216,111 @@ describe('BFF /api/[...path] (unit)', () => {
     });
   });
 
+  describe('document file', () => {
+    const DOCUMENT_ID = '3f2b8c1e-0000-4000-8000-000000000000';
+    const FILE_HEADERS = {
+      'content-type': 'application/pdf',
+      'content-range': 'bytes 0-7/1208',
+      'accept-ranges': 'bytes',
+      etag: '"9f86d081"',
+      'cache-control': 'private, no-cache',
+      'content-disposition': `inline; filename="oven.pdf"; filename*=UTF-8''oven.pdf`,
+      'x-content-type-options': 'nosniff',
+      'content-security-policy': 'sandbox'
+    };
+
+    it('forwards the byte range and the conditional headers of the viewer to the file of a document', async () => {
+      const fetchSpy = fakeAPI(() => new Response('%PDF-1.4', { status: 206, headers: FILE_HEADERS }));
+
+      await GET(
+        browserRequest(`/api/documents/${DOCUMENT_ID}/file`, {
+          cookie: 'manuals_session=token',
+          headers: {
+            range: 'bytes=0-7',
+            'if-range': '"9f86d081"',
+            'if-none-match': '"old"',
+            'accept-encoding': 'gzip',
+            origin: 'http://evil.test'
+          }
+        }),
+        context('documents', DOCUMENT_ID, 'file')
+      );
+
+      const [[url, init]] = apiCalls(fetchSpy) as [[string, RequestInit]];
+      const headers = new Headers(init.headers);
+
+      expect(url).toBe(`${API}/documents/${DOCUMENT_ID}/file`);
+      expect(headers.get('range')).toBe('bytes=0-7');
+      expect(headers.get('if-range')).toBe('"9f86d081"');
+      expect(headers.get('if-none-match')).toBe('"old"');
+      expect(headers.get('accept-encoding')).toBeNull();
+      expect(headers.get('origin')).toBeNull();
+    });
+
+    it('passes a part of the file on with 206, the headers of the file and the bytes as they are', async () => {
+      const bytes = Uint8Array.from([0x25, 0x50, 0x44, 0x46, 0x00, 0xff, 0x0a, 0x80]);
+
+      fakeAPI(() => new Response(bytes, { status: 206, headers: FILE_HEADERS }));
+
+      const response = await GET(
+        browserRequest(`/api/documents/${DOCUMENT_ID}/file`, { cookie: 'manuals_session=token', headers: { range: 'bytes=0-7' } }),
+        context('documents', DOCUMENT_ID, 'file')
+      );
+
+      expect(response.status).toBe(206);
+      expect(Object.fromEntries(Object.keys(FILE_HEADERS).map(name => [name, response.headers.get(name)]))).toEqual(FILE_HEADERS);
+      expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+    });
+
+    it('passes 304 on without a body and with the version of the file', async () => {
+      fakeAPI(() => new Response(null, { status: 304, headers: { etag: '"9f86d081"', 'cache-control': 'private, no-cache' } }));
+
+      const response = await GET(
+        browserRequest(`/api/documents/${DOCUMENT_ID}/file`, {
+          cookie: 'manuals_session=token',
+          headers: { 'if-none-match': '"9f86d081"' }
+        }),
+        context('documents', DOCUMENT_ID, 'file')
+      );
+
+      expect(response.status).toBe(304);
+      expect(response.headers.get('etag')).toBe('"9f86d081"');
+      expect(response.body).toBeNull();
+    });
+
+    it('passes 416 on with the size of the file', async () => {
+      fakeAPI(() => new Response(null, { status: 416, headers: { 'content-range': 'bytes */1208' } }));
+
+      const response = await GET(
+        browserRequest(`/api/documents/${DOCUMENT_ID}/file`, { cookie: 'manuals_session=token', headers: { range: 'bytes=5000-' } }),
+        context('documents', DOCUMENT_ID, 'file')
+      );
+
+      expect(response.status).toBe(416);
+      expect(response.headers.get('content-range')).toBe('bytes */1208');
+    });
+
+    it('keeps the download query and gives the browser no header the API did not mean for it', async () => {
+      const fetchSpy = fakeAPI(
+        () =>
+          new Response('%PDF', {
+            status: 200,
+            headers: { ...FILE_HEADERS, 'set-cookie': 'leak=1', server: 'nest', 'x-powered-by': 'Express' }
+          })
+      );
+
+      const response = await GET(
+        browserRequest(`/api/documents/${DOCUMENT_ID}/file?download=1`, { cookie: 'manuals_session=token' }),
+        context('documents', DOCUMENT_ID, 'file')
+      );
+
+      expect(apiCalls(fetchSpy)[0]?.[0]).toBe(`${API}/documents/${DOCUMENT_ID}/file?download=1`);
+      expect(response.headers.get('set-cookie')).toBeNull();
+      expect(response.headers.get('server')).toBeNull();
+      expect(response.headers.get('x-powered-by')).toBeNull();
+    });
+  });
+
   describe('session', () => {
     it('keeps the existing session: no new cookie', async () => {
       const fetchSpy = fakeAPI(() => Response.json([]));

@@ -7,6 +7,7 @@ import { ChatExchange } from './chat-exchange';
 
 const CHUNK = {
   chunk_id: 'c1',
+  document_id: '7c9e2f1a-58b4-4d1e-9a63-2f0c1d8e4b17',
   content: 'E-5: temperature sensor fault',
   source_file: 'oven.pdf',
   page: 12,
@@ -53,7 +54,7 @@ describe('ChatExchange (unit)', () => {
   it('shows the answer with its language, provider, citation and sources', () => {
     const { container } = render(<ChatExchange question="q" category={undefined} response={answer()} error={undefined} />);
 
-    expect(screen.getByTitle('Ukrainian')).toHaveTextContent('uk');
+    expect(screen.getByTitle('Language of the question and the answer: Ukrainian')).toHaveTextContent('uk');
     expect(screen.getByText('by ollama')).toBeInTheDocument();
     expect(container.querySelector('cite')).toHaveTextContent('oven.pdf, p. 12');
     expect(screen.getByText('Sources')).toBeInTheDocument();
@@ -112,5 +113,53 @@ describe('ChatExchange (unit)', () => {
     await userEvent.click(screen.getByText(/Show context/));
 
     expect(screen.queryByText('Question translated for search:')).not.toBeInTheDocument();
+  });
+
+  describe('links to the cited place', () => {
+    it('links the citation, the source and the context fragment to the cited page, marked as opened from the chat', async () => {
+      render(<ChatExchange question="q" category={undefined} response={answer()} error={undefined} />);
+      await userEvent.setup().click(screen.getByText(/Show context/));
+
+      const href = `/documents/${CHUNK.document_id}?page=12&from=chat`;
+      const links = screen.getAllByRole('link');
+
+      expect(links.map(link => link.getAttribute('href'))).toEqual([href, href, href]);
+    });
+
+    it('links a source of a format without pages to its section', () => {
+      const chunk = { ...CHUNK, source_file: 'hob.md', page: null, section: 'Child lock' };
+
+      render(
+        <ChatExchange
+          question="q"
+          category={undefined}
+          response={answer({ sources: [chunk], used_chunks: [chunk], answer: 'See [hob.md, Child lock]' })}
+          error={undefined}
+        />
+      );
+
+      expect(screen.getAllByRole('link')[0]).toHaveAttribute('href', `/documents/${CHUNK.document_id}?section=Child+lock&from=chat`);
+    });
+  });
+
+  describe('category', () => {
+    it('shows the category the question was asked within once, not again for the answer', () => {
+      render(<ChatExchange question="q" category="oven" response={answer({ category: 'oven' })} error={undefined} />);
+
+      expect(screen.getAllByText('oven')).toHaveLength(1);
+      expect(screen.getByText('oven')).toHaveAttribute('title', 'Asked within this category');
+    });
+
+    it('shows the category of the answer for a question to all manuals', () => {
+      render(<ChatExchange question="q" category={undefined} response={answer({ category: 'oven' })} error={undefined} />);
+
+      expect(screen.getByText('oven')).toHaveAttribute('title', 'Category the answer is about');
+    });
+
+    it('shows no category when there is none to show', () => {
+      render(<ChatExchange question="q" category={undefined} response={answer({ category: null })} error={undefined} />);
+
+      expect(screen.queryByText('oven')).not.toBeInTheDocument();
+    });
   });
 });

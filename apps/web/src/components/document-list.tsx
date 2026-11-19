@@ -1,9 +1,11 @@
 'use client';
 
+import Link from 'next/link';
 import { type ReactNode, useState } from 'react';
 
 import { DocumentStatusEnum, type IDocument } from '@manuals/shared';
 
+import { documentPlacePath } from '../client/document-link';
 import { isDocumentInProgress } from '../client/document-progress';
 import { LanguageBadge } from './language-badge';
 import { StatusBadge } from './status-badge';
@@ -47,7 +49,8 @@ interface IDocumentRowProps {
 }
 
 /**
- * One manual: what it is, its state, and a two-step delete (no browser confirm dialog)
+ * One manual: what it is, its state, Open for a manual whose file is readable, and a two-step delete (no browser
+ * confirm dialog). A file name without spaces breaks anywhere, so it never widens a phone screen
  *
  * @param {IDocumentRowProps} props
  *
@@ -76,14 +79,14 @@ const DocumentRow = ({ document, onDelete }: IDocumentRowProps): ReactNode => {
     <li className="flex flex-wrap items-start justify-between gap-3 py-3">
       <div className="min-w-0 flex-1 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="truncate font-medium">{document.title ?? document.source_file}</span>
+          <span className="min-w-0 truncate font-medium">{document.title ?? document.source_file}</span>
           <StatusBadge status={document.status} />
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
-          <span>{document.source_file}</span>
+          <span className="min-w-0 wrap-anywhere">{document.source_file}</span>
           <span className="rounded bg-zinc-100 px-1.5 py-0.5 dark:bg-zinc-800">{document.category}</span>
           {document.languages.map(code => (
-            <LanguageBadge key={code} code={code} />
+            <LanguageBadge key={code} code={code} subject="Manual language" />
           ))}
           {document.page_count !== null && <span>{document.page_count} pages</span>}
           {document.chunk_count > 0 && <span>{document.chunk_count} chunks</span>}
@@ -94,16 +97,27 @@ const DocumentRow = ({ document, onDelete }: IDocumentRowProps): ReactNode => {
         {error && <p className="text-xs text-red-600 dark:text-red-400">{error}</p>}
       </div>
       <div className="flex shrink-0 gap-2 text-sm">
+        {document.status === DocumentStatusEnum.READY && !confirming && (
+          <Link
+            href={documentPlacePath(document.id, null, false)}
+            className="rounded border border-zinc-300 px-3 py-1 hover:bg-zinc-100 touch:py-2 dark:border-zinc-700 dark:hover:bg-zinc-800">
+            Open
+          </Link>
+        )}
         {confirming ? (
           <>
             <button
               type="button"
               disabled={busy}
               onClick={() => void remove()}
-              className="rounded bg-red-600 px-3 py-1 text-white disabled:opacity-40">
+              className="rounded bg-red-600 px-3 py-1 text-white disabled:opacity-40 touch:py-2">
               {busy ? 'Deleting…' : 'Delete'}
             </button>
-            <button type="button" disabled={busy} onClick={() => setConfirming(false)} className="rounded px-3 py-1 hover:underline">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setConfirming(false)}
+              className="rounded px-3 py-1 hover:underline touch:py-2">
               Cancel
             </button>
           </>
@@ -113,7 +127,7 @@ const DocumentRow = ({ document, onDelete }: IDocumentRowProps): ReactNode => {
             disabled={inProgress}
             title={inProgress ? 'Can be deleted when processing ends' : undefined}
             onClick={() => setConfirming(true)}
-            className="rounded px-3 py-1 text-zinc-500 hover:text-red-600 disabled:opacity-40 disabled:hover:text-zinc-500">
+            className="rounded px-3 py-1 text-zinc-500 hover:text-red-600 disabled:opacity-40 disabled:hover:text-zinc-500 touch:py-2">
             Delete
           </button>
         )}

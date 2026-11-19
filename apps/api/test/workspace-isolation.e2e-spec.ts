@@ -6,6 +6,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Queue } from 'bullmq';
 import { randomUUID } from 'node:crypto';
+import { Readable } from 'node:stream';
 import request from 'supertest';
 import { App } from 'supertest/types';
 
@@ -49,6 +50,7 @@ describe('Workspace isolation over HTTP (e2e, rag_test)', () => {
   let databaseService: DatabaseService;
   let documentRepository: DocumentRepository;
   let ingestionQueue: Queue;
+  let fileStorage: IFileStorage;
   const userIds: string[] = [];
 
   const createSession = async (): Promise<{ workspaceId: string; auth: string }> => {
@@ -120,6 +122,7 @@ describe('Workspace isolation over HTTP (e2e, rag_test)', () => {
     databaseService = moduleFixture.get(DatabaseService);
     documentRepository = moduleFixture.get(DocumentRepository);
     ingestionQueue = moduleFixture.get(getQueueToken(INGESTION_QUEUE));
+    fileStorage = moduleFixture.get(FILE_STORAGE);
   });
 
   afterAll(async () => {
@@ -170,6 +173,52 @@ describe('Workspace isolation over HTTP (e2e, rag_test)', () => {
     ]);
     expect((await request(server).get('/api/categories').set('Authorization', sessionB.auth).expect(200)).body).toEqual([]);
     await request(server).get(`/api/documents/${document.id}`).set('Authorization', sessionA.auth).expect(200);
+  });
+
+  it('serves the file of a document only to its workspace, with the status and headers of the answer', async () => {
+    const sessionA = await createSession();
+    const sessionB = await createSession();
+    const document = await upload(sessionA.auth);
+    const server = app.getHttpServer();
+    const fileRoute = `/api/documents/${document.id}/file`;
+
+    jest.spyOn(fileStorage, 'size').mockResolvedValue(PDF.length);
+    jest
+      .spyOn(fileStorage, 'stream')
+      .mockImplementation((_key, range) => Readable.from([range ? PDF.subarray(range.start, range.end + 1) : PDF]));
+
+    await request(server).get(fileRoute).set('Authorization', sessionB.auth).expect(404);
+    await request(server).get(fileRoute).expect(401);
+
+    const whole = await request(server).get(fileRoute).set('Authorization', sessionA.auth).buffer(true).expect(200);
+
+    expect(whole.headers).toMatchObject({
+      'content-type': 'application/pdf',
+      'content-length': String(PDF.length),
+      'accept-ranges': 'bytes',
+      'content-disposition': `inline; filename="oven.pdf"; filename*=UTF-8''oven.pdf`,
+      'x-content-type-options': 'nosniff',
+      'content-security-policy': 'sandbox'
+    });
+    expect(Buffer.from(whole.body as Buffer)).toEqual(PDF);
+
+    const part = await request(server)
+      .get(fileRoute)
+      .set('Authorization', sessionA.auth)
+      .set('Range', 'bytes=0-7')
+      .buffer(true)
+      .expect(206);
+
+    expect(part.headers['content-range']).toBe(`bytes 0-7/${PDF.length}`);
+    expect(Buffer.from(part.body as Buffer).toString('latin1')).toBe('%PDF-1.4');
+
+    await request(server)
+      .get(fileRoute)
+      .set('Authorization', sessionA.auth)
+      .set('If-None-Match', whole.headers.etag as string)
+      .expect(304);
+    await request(server).get(fileRoute).set('Authorization', sessionA.auth).set('Range', `bytes=${PDF.length}-`).expect(416);
+    await request(server).get(`${fileRoute}?download=maybe`).set('Authorization', sessionA.auth).expect(400);
   });
 
   it('deduplicates uploads within a workspace only', async () => {

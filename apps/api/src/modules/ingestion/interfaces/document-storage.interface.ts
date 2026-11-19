@@ -149,6 +149,25 @@ export interface IDuplicateDocument {
 }
 
 /**
+ * What serving the stored file of a document needs from its row
+ */
+export interface IDocumentFile {
+  /**
+   * File name the user uploaded; the name a download is saved under
+   *
+   * @var {string}
+   */
+  readonly source_file: string;
+
+  /**
+   * sha256 of the file content; changes with every new version stored under the same document id
+   *
+   * @var {string}
+   */
+  readonly file_hash: string;
+}
+
+/**
  * An upload waiting for processing
  */
 export interface IPendingDocument {

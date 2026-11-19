@@ -237,7 +237,8 @@ One server with Docker Compose; a version tag deploys it. A release raises the v
 
 ```bash
 pnpm release --dry-run    # prints the next version and every reason the release would stop; changes nothing
-pnpm release              # on a clean main: patch +1 in every package.json, commit "chore(release): v1.2.4", tag v1.2.4
+pnpm release              # on a clean main: patch +1 in every package.json (fixes), commit "chore(release): v1.2.4", tag v1.2.4
+pnpm release --minor      # a new feature: 1.2.3 → 1.3.0; --major for a breaking change: 1.2.3 → 2.0.0
 git push --follow-tags    # pushes the commit and the tag: the tag deploys
 ```
 
@@ -369,10 +370,12 @@ To use it from another MCP client, run `node --env-file-if-exists=.env apps/api/
 ```bash
 pnpm test                 # unit tests: API and web, no database or network
 pnpm test:e2e             # API end-to-end tests on the rag_test database (pnpm db:migrate:test first)
+pnpm test:coverage        # unit tests with coverage → coverage/api, coverage/web; fails below the thresholds, as CI does
+pnpm test:coverage:e2e    # end-to-end tests with coverage → coverage/api-e2e (the SQL of the repositories)
 pnpm typecheck && pnpm lint && pnpm prettier
 pnpm eval                 # answer quality on eval/fixtures.json; --retrieval-only for search metrics in seconds
 pnpm ingest -- --help     # index manuals from the command line
-pnpm release              # raise the patch version of every package.json, commit and tag it (Deployment); --dry-run to preview
+pnpm release              # raise the version of every package.json (patch; --minor, --major), commit and tag it (Deployment); --dry-run to preview
 ```
 
 ```

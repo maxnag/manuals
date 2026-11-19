@@ -32,4 +32,4 @@ jobs:
       # The configuration module validates .env as soon as it is imported, also in the CLI smoke test
       - name: Test settings from the template
         run: cp .env.example .env
-      - run: pnpm test
+      - run: pnpm test:coverage

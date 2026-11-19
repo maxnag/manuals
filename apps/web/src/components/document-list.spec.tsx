@@ -35,7 +35,7 @@ describe('DocumentList (unit)', () => {
     expect(screen.getByText('Ready')).toBeInTheDocument();
     expect(screen.getByText('oven.pdf')).toBeInTheDocument();
     expect(screen.getByText('oven')).toBeInTheDocument();
-    expect(screen.getByTitle('Ukrainian')).toBeInTheDocument();
+    expect(screen.getByTitle('Manual language: Ukrainian')).toBeInTheDocument();
     expect(screen.getByText('24 pages')).toBeInTheDocument();
     expect(screen.getByText('57 chunks')).toBeInTheDocument();
   });
@@ -63,6 +63,25 @@ describe('DocumentList (unit)', () => {
     render(<DocumentList documents={[doc({ status })]} onDelete={jest.fn()} />);
 
     expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled();
+  });
+
+  it('opens a ready manual at its start, and offers no Open while it is processed or failed', () => {
+    render(
+      <DocumentList
+        documents={[doc(), doc({ id: 'd2', status: DocumentStatusEnum.PROCESSING }), doc({ id: 'd3', status: DocumentStatusEnum.FAILED })]}
+        onDelete={jest.fn()}
+      />
+    );
+
+    expect(screen.getAllByRole('link', { name: 'Open' }).map(link => link.getAttribute('href'))).toEqual(['/documents/d1']);
+  });
+
+  it('hides Open while a delete is being confirmed', async () => {
+    render(<DocumentList documents={[doc()]} onDelete={jest.fn()} />);
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Delete' }));
+
+    expect(screen.queryByRole('link', { name: 'Open' })).not.toBeInTheDocument();
   });
 
   it('deletes in two steps', async () => {

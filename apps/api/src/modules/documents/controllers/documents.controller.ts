@@ -3,11 +3,15 @@ import {
   Controller,
   Delete,
   Get,
+  Headers,
   HttpCode,
   HttpStatus,
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
+  Res,
+  StreamableFile,
   UploadedFile,
   UseGuards,
   UseInterceptors
@@ -20,21 +24,26 @@ import {
   ApiBody,
   ApiConflictResponse,
   ApiConsumes,
+  ApiHeader,
   ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
   ApiPayloadTooLargeResponse,
+  ApiProduces,
+  ApiResponse,
   ApiTags,
   ApiUnauthorizedResponse
 } from '@nestjs/swagger';
+import type { Response } from 'express';
 
 import { DOCUMENT_UPLOAD_MAX_BYTES, IDocument } from '@manuals/shared';
 
+import { DOCUMENT_FILE_CONTENT_TYPE } from '../../../constants';
 import { RequestId } from '../../session/decorators/request-id.decorator';
 import { WorkspaceId } from '../../session/decorators/workspace-id.decorator';
 import { WorkspaceGuard } from '../../session/guards/workspace.guard';
-import { DocumentUploadDTO } from '../DTOs/document.d-t-o';
+import { DocumentFileQueryDTO, DocumentUploadDTO } from '../DTOs/document.d-t-o';
 import { DocumentsService } from '../services/documents.service';
 
 /**
@@ -123,6 +132,58 @@ export class DocumentsController {
   @ApiNotFoundResponse({ description: 'No such document in this workspace' })
   get(@Param('id', ParseUUIDPipe) id: string, @WorkspaceId() workspaceId: string): Promise<IDocument> {
     return this.documentsService.findOne(workspaceId, id);
+  }
+
+  /**
+   * The uploaded file of a document, whole or one byte range of it
+   *
+   * @param {string} id
+   * @param {DocumentFileQueryDTO} query
+   * @param {string | undefined} range
+   * @param {string | undefined} ifNoneMatch
+   * @param {string | undefined} ifRange
+   * @param {string} workspaceId
+   * @param {Response} response
+   *
+   * @returns {Promise<StreamableFile | undefined>}
+   */
+  @Get(':id/file')
+  @ApiOperation({
+    summary: 'Get the file of a document',
+    description:
+      'The PDF as it was uploaded, to show a cited page. Supports one byte range (`Range: bytes=0-1023` → 206) for viewers ' +
+      'that load pages on demand, and revalidation (`If-None-Match` with the `ETag` → 304). The ETag changes with every new ' +
+      'version of the document. `?download=true` saves the file instead of showing it.'
+  })
+  @ApiProduces(DOCUMENT_FILE_CONTENT_TYPE)
+  @ApiHeader({ name: 'Range', required: false, description: 'One byte range, e.g. `bytes=0-1023`; several ranges get the whole file' })
+  @ApiHeader({ name: 'If-None-Match', required: false, description: 'ETag of the copy the client has' })
+  @ApiHeader({ name: 'If-Range', required: false, description: 'Serve the range only while the file still has this ETag' })
+  @ApiOkResponse({ description: 'The whole file', schema: { type: 'string', format: 'binary' } })
+  @ApiResponse({ status: HttpStatus.PARTIAL_CONTENT, description: 'The requested range; `Content-Range` says which bytes of how many' })
+  @ApiResponse({ status: HttpStatus.NOT_MODIFIED, description: 'The copy of the client is current; no body' })
+  @ApiBadRequestResponse({ description: 'Invalid id or `download` value' })
+  @ApiNotFoundResponse({ description: 'No such document in this workspace, or its file is not stored' })
+  @ApiResponse({ status: HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE, description: 'The range starts past the end of the file; no body' })
+  async getFile(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: DocumentFileQueryDTO,
+    @Headers('range') range: string | undefined,
+    @Headers('if-none-match') ifNoneMatch: string | undefined,
+    @Headers('if-range') ifRange: string | undefined,
+    @WorkspaceId() workspaceId: string,
+    @Res({ passthrough: true }) response: Response
+  ): Promise<StreamableFile | undefined> {
+    const answer = await this.documentsService.readFile(workspaceId, id, {
+      range,
+      ifNoneMatch,
+      ifRange,
+      download: query.download === 'true' || query.download === '1'
+    });
+
+    response.status(answer.status).set(answer.headers);
+
+    return answer.file ?? undefined;
   }
 
   /**

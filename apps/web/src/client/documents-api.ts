@@ -12,6 +12,17 @@ import { request } from './request';
 export const listDocuments = async (): Promise<readonly IDocument[]> => request<readonly IDocument[]>('documents');
 
 /**
+ * One manual of the workspace
+ *
+ * @param {string} id
+ *
+ * @throws {RequestError} If the API fails; 404 when the manual is not in the workspace
+ *
+ * @returns {Promise<IDocument>}
+ */
+export const readDocument = async (id: string): Promise<IDocument> => request<IDocument>(`documents/${id}`);
+
+/**
  * Uploads a PDF as multipart form data; empty optional fields are left out, so the API applies its defaults
  *
  * @param {File} file

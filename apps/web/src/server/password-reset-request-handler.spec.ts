@@ -70,6 +70,15 @@ describe('handlePasswordResetRequest (unit)', () => {
     expect(entry?.[LOG_REQUEST_ID_KEY]).toMatch(UUID);
   });
 
+  it('describes a failure that is not an Error', async () => {
+    jest.spyOn(globalThis, 'fetch').mockRejectedValue('socket hang up');
+    const warnSpy = jest.spyOn(logger, 'warn');
+
+    await handlePasswordResetRequest(browserRequest());
+
+    expect(warnSpy).toHaveBeenCalledWith(expect.objectContaining({ reason: 'socket hang up' }));
+  });
+
   it('logs the status and the request id the API got, never the email', async () => {
     const fetchSpy = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 202 }));
     const infoSpy = jest.spyOn(logger, 'info');

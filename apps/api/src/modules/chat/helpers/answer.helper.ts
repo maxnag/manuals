@@ -159,6 +159,7 @@ export const findUnsupportedCodes = (answer: string, chunks: readonly IRankedChu
  * @returns {ISource}
  */
 export const toSource = (chunk: IRankedChunk): ISource => ({
+  document_id: chunk.documentId,
   source_file: chunk.sourceFile,
   page: chunk.pageFrom,
   section: chunk.section,

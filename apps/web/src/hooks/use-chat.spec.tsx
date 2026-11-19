@@ -1,11 +1,14 @@
 import { type RenderHookResult, act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
+import { renderToString } from 'react-dom/server';
 import { SWRConfig } from 'swr';
 
 import type { ICategory, IChatResponse } from '@manuals/shared';
 
+import { forgetChatHistories, writeChatHistory } from '../client/chat-history';
 import { request } from '../client/request';
 import { RequestError } from '../client/request-error';
+import { CurrentUserProvider } from '../components/current-user-provider';
 import type { IChatState } from '../interfaces/chat-state.interface';
 import { useChat } from './use-chat';
 
@@ -23,14 +26,18 @@ const ANSWER: IChatResponse = {
 };
 
 /**
- * Renders the hook with its own SWR cache, once the categories are loaded
+ * Renders the hook for a signed-in user with its own SWR cache, once the categories are loaded
+ *
+ * @param {string} userId
  *
  * @returns {Promise<RenderHookResult<IChatState, unknown>>}
  */
-const renderChat = async (): Promise<RenderHookResult<IChatState, unknown>> => {
+const renderChat = async (userId = 'user-a'): Promise<RenderHookResult<IChatState, unknown>> => {
   const hook = renderHook(() => useChat(), {
     wrapper: ({ children }: { children: ReactNode }) => (
-      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>{children}</SWRConfig>
+      <CurrentUserProvider userId={userId}>
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>{children}</SWRConfig>
+      </CurrentUserProvider>
     )
   });
 
@@ -51,6 +58,11 @@ const fakeAPI = (answer: () => Promise<unknown>): void => {
 };
 
 describe('useChat (unit)', () => {
+  beforeEach(() => {
+    forgetChatHistories();
+    sessionStorage.clear();
+  });
+
   afterEach(() => {
     jest.resetAllMocks();
   });
@@ -135,5 +147,89 @@ describe('useChat (unit)', () => {
     act(() => result.current.clear());
 
     expect(result.current.exchanges).toEqual([]);
+  });
+
+  describe('history of the tab', () => {
+    it('brings the answered questions back after the chat is left and opened again, as from a cited manual', async () => {
+      fakeAPI(() => Promise.resolve(ANSWER));
+      const first = await renderChat();
+
+      await act(async () => first.result.current.ask({ question: 'E-5?' }));
+      first.unmount();
+
+      const again = await renderChat();
+
+      expect(again.result.current.exchanges).toEqual([expect.objectContaining({ question: 'E-5?', response: ANSWER })]);
+    });
+
+    it('keeps the history under the id of the user, so another account in the same tab does not see it', async () => {
+      fakeAPI(() => Promise.resolve(ANSWER));
+      const userA = await renderChat('user-a');
+
+      await act(async () => userA.result.current.ask({ question: 'E-5?' }));
+      userA.unmount();
+
+      expect(sessionStorage.getItem('manuals:chat:user-a')).toContain('E-5?');
+      expect((await renderChat('user-b')).result.current.exchanges).toEqual([]);
+    });
+
+    it('stores a question only once it is answered', async () => {
+      let finish = (_value: unknown): void => undefined;
+
+      fakeAPI(() => new Promise(resolve => (finish = resolve)));
+      const { result } = await renderChat();
+      let asked: Promise<void> = Promise.resolve();
+
+      act(() => {
+        asked = result.current.ask({ question: 'E-5?' });
+      });
+
+      expect(sessionStorage.getItem('manuals:chat:user-a')).toBeNull();
+
+      await act(async () => {
+        finish(ANSWER);
+        await asked;
+      });
+
+      expect(sessionStorage.getItem('manuals:chat:user-a')).toContain('E-5?');
+    });
+
+    it('stores a failed question with its reason as well', async () => {
+      fakeAPI(() => Promise.reject(new RequestError(503, 'No chat provider is available')));
+      const { result } = await renderChat();
+
+      await act(async () => result.current.ask({ question: 'E-5?' }));
+
+      expect(sessionStorage.getItem('manuals:chat:user-a')).toContain('No chat provider is available');
+    });
+
+    it('removes the stored history on clear', async () => {
+      fakeAPI(() => Promise.resolve(ANSWER));
+      const { result } = await renderChat();
+
+      await act(async () => result.current.ask({ question: 'E-5?' }));
+      act(() => result.current.clear());
+
+      expect(sessionStorage.getItem('manuals:chat:user-a')).toBeNull();
+    });
+  });
+
+  it('renders no history on the server, where sessionStorage does not exist, so hydration matches', () => {
+    fakeAPI(() => Promise.resolve(ANSWER));
+    writeChatHistory('user-a', [{ id: '1', question: 'E-5?', category: undefined, response: ANSWER }]);
+
+    /**
+     * Prints the number of exchanges the hook gives
+     */
+    const Probe = (): ReactNode => `${useChat().exchanges.length} exchanges`;
+    const html = renderToString(
+      <CurrentUserProvider userId="user-a">
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+          <Probe />
+        </SWRConfig>
+      </CurrentUserProvider>
+    );
+
+    expect(html).toBe('0 exchanges');
   });
 });
