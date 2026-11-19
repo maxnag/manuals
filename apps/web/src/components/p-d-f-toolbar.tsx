@@ -79,7 +79,7 @@ export const PDFToolbar = ({ back, page, pageCount, zoom, onGoTo, onZoom }: IPDF
   const submit = (event: SubmitEvent<HTMLFormElement>): void => {
     event.preventDefault();
 
-    if (draft !== null && Number.isInteger(+draft)) {
+    if (draft) {
       onGoTo(+draft);
     }
 
