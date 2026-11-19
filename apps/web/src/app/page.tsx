@@ -1,8 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect, useRef } from 'react';
 
+import { takeChatScroll } from '../client/chat-history';
 import { ChatExchange } from '../components/chat-exchange';
 import { ChatForm } from '../components/chat-form';
 import { KeyRequiredBanner } from '../components/key-required-banner';
@@ -11,13 +12,30 @@ import { useProviderSettings } from '../hooks/use-provider-settings';
 
 /**
  * Chat: a question about the account's manuals, optionally restricted to one category. Questions go one at a time;
- * the newest answer is on top. The history and the calls live in useChat, the question form in ChatForm
+ * the newest answer is on top. The history and the calls live in useChat, the question form in ChatForm. Back from a
+ * cited manual, the page returns to where it was left, once the stored history is on screen
  *
  * @returns {ReactNode}
  */
 const ChatPage = (): ReactNode => {
   const { categories, categoriesError, isLoading, exchanges, asking, ask, clear } = useChat();
   const { keyRequired } = useProviderSettings();
+  const scrollRestored = useRef(false);
+  const historyShown = !isLoading && exchanges.length > 0;
+
+  useEffect(() => {
+    if (!historyShown || scrollRestored.current) {
+      return;
+    }
+
+    scrollRestored.current = true;
+
+    const scrollY = takeChatScroll();
+
+    if (scrollY !== null) {
+      window.scrollTo(0, scrollY);
+    }
+  }, [historyShown]);
 
   if (isLoading) {
     return <p className="text-sm text-zinc-500">Loading…</p>;

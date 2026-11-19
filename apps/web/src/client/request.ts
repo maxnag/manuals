@@ -51,16 +51,14 @@ const readError = async (response: Response): Promise<RequestError> => {
  * the sign-in page; the BFF has already removed the cookie, so the page does not bounce back. Other 401s, such as
  * a wrong password, stay on the page
  *
- * @template T
- *
  * @param {string} path Route without the /api prefix, e.g. "documents"
  * @param {RequestInit} init
  *
  * @throws {RequestError} If the response status is not 2xx
  *
- * @returns {Promise<T>} Parsed JSON; undefined for 204 No Content
+ * @returns {Promise<Response>} The response with its body unread: JSON for most routes, bytes for a document file
  */
-export const request = async <T>(path: string, init?: RequestInit): Promise<T> => {
+export const fetchAPI = async (path: string, init?: RequestInit): Promise<Response> => {
   const response = await fetch(`/api/${path}`, init);
 
   if (!response.ok) {
@@ -72,6 +70,24 @@ export const request = async <T>(path: string, init?: RequestInit): Promise<T> =
 
     throw error;
   }
+
+  return response;
+};
+
+/**
+ * Calls a JSON route of the API through the BFF, as fetchAPI does
+ *
+ * @template T
+ *
+ * @param {string} path Route without the /api prefix, e.g. "documents"
+ * @param {RequestInit} init
+ *
+ * @throws {RequestError} If the response status is not 2xx
+ *
+ * @returns {Promise<T>} Parsed JSON; undefined for 204 No Content
+ */
+export const request = async <T>(path: string, init?: RequestInit): Promise<T> => {
+  const response = await fetchAPI(path, init);
 
   return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
 };

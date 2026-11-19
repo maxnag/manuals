@@ -1,36 +1,63 @@
-import { useState } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
 import useSWR from 'swr';
 
 import type { ICategory, IChatRequest } from '@manuals/shared';
 
 import { askQuestion, listCategories } from '../client/chat-api';
+import { readChatHistory, subscribeChatHistory, writeChatHistory } from '../client/chat-history';
 import { CATEGORIES_CACHE_KEY } from '../constants';
 import type { IChatState, IExchange } from '../interfaces/chat-state.interface';
+import { useCurrentUserId } from './use-current-user-id';
 
 /**
- * The chat: categories to ask about and the history of this page. The history is gone on reload
+ * History the server renders: sessionStorage exists only in the browser, so the stored history appears right after
+ * hydration, and the server and the first client render agree
+ */
+const SERVER_HISTORY: readonly IExchange[] = [];
+
+/**
+ * History snapshot of the server render
+ *
+ * @returns {readonly IExchange[]}
+ */
+const serverHistory = (): readonly IExchange[] => SERVER_HISTORY;
+
+/**
+ * The chat: categories to ask about and the history of this tab. Answered questions are kept in sessionStorage, so
+ * opening a cited manual and coming back, or reloading, keeps them; the question being answered is kept only here
  *
  * @returns {IChatState}
  */
 export const useChat = (): IChatState => {
+  const userId = useCurrentUserId();
   const { data: categories, error: categoriesError, isLoading } = useSWR<readonly ICategory[], Error>(CATEGORIES_CACHE_KEY, listCategories);
-  const [exchanges, setExchanges] = useState<readonly IExchange[]>([]);
-  const asking = exchanges.some(exchange => !exchange.response && !exchange.error);
-
-  const settle = (id: string, result: Pick<IExchange, 'response' | 'error'>): void =>
-    setExchanges(current => current.map(exchange => (exchange.id === id ? { ...exchange, ...result } : exchange)));
+  const history = useSyncExternalStore(subscribeChatHistory, () => readChatHistory(userId), serverHistory);
+  const [pending, setPending] = useState<IExchange | null>(null);
+  const exchanges = useMemo(() => (pending ? [pending, ...history] : history), [pending, history]);
 
   const ask = async (chatRequest: IChatRequest): Promise<void> => {
-    const id = crypto.randomUUID();
+    const exchange: IExchange = { id: crypto.randomUUID(), question: chatRequest.question, category: chatRequest.category };
+    let settled: IExchange;
 
-    setExchanges(current => [{ id, question: chatRequest.question, category: chatRequest.category }, ...current]);
+    setPending(exchange);
 
     try {
-      settle(id, { response: await askQuestion(chatRequest) });
+      settled = { ...exchange, response: await askQuestion(chatRequest) };
     } catch (failure) {
-      settle(id, { error: failure instanceof Error ? failure.message : 'The question could not be answered' });
+      settled = { ...exchange, error: failure instanceof Error ? failure.message : 'The question could not be answered' };
     }
+
+    writeChatHistory(userId, [settled, ...readChatHistory(userId)]);
+    setPending(null);
   };
 
-  return { categories, categoriesError, isLoading, exchanges, asking, ask, clear: () => setExchanges([]) };
+  return {
+    categories,
+    categoriesError,
+    isLoading,
+    exchanges,
+    asking: pending !== null,
+    ask,
+    clear: () => writeChatHistory(userId, [])
+  };
 };

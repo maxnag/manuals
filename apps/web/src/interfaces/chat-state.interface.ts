@@ -5,7 +5,7 @@ import type { ICategory, IChatRequest, IChatResponse } from '@manuals/shared';
  */
 export interface IExchange {
   /**
-   * Id of the exchange on this page
+   * Id of the exchange in this tab
    *
    * @var {string}
    */
@@ -41,7 +41,7 @@ export interface IExchange {
 }
 
 /**
- * Categories to ask about and the questions asked on this page
+ * Categories to ask about and the questions asked in this tab
  */
 export interface IChatState {
   /**
@@ -87,7 +87,7 @@ export interface IChatState {
   readonly ask: (chatRequest: IChatRequest) => Promise<void>;
 
   /**
-   * Empties the history
+   * Empties the history of this tab
    *
    * @var {() => void}
    */

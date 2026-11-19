@@ -1,4 +1,4 @@
-import { REQUEST_ID_HEADER } from '@manuals/shared';
+import { DocumentFormatEnum, REQUEST_ID_HEADER } from '@manuals/shared';
 
 /**
  * Base URL of the NestJS API when API_URL is not set: the API's default local port
@@ -102,6 +102,105 @@ export const BFF_FORWARDED_RESPONSE_HEADERS: readonly string[] = [
   'x-content-type-options',
   'content-security-policy'
 ];
+
+/**
+ * Page of the manuals list; a manual opens at DOCUMENTS_PATH/{id}
+ */
+export const DOCUMENTS_PATH = '/documents';
+
+/**
+ * Query key of the page a manual opens at: /documents/{id}?page=14
+ */
+export const DOCUMENT_PAGE_PARAM = 'page';
+
+/**
+ * Query key of the section a manual without pages opens at: /documents/{id}?section=Child%20lock
+ */
+export const DOCUMENT_SECTION_PARAM = 'section';
+
+/**
+ * File extensions and the format a manual is shown as, the same as the API parses them; the viewer is chosen by it
+ */
+export const DOCUMENT_FORMAT_BY_EXTENSION: Readonly<Record<string, DocumentFormatEnum>> = {
+  '.pdf': DocumentFormatEnum.PDF,
+  '.md': DocumentFormatEnum.MARKDOWN,
+  '.markdown': DocumentFormatEnum.MARKDOWN
+};
+
+/**
+ * Query key of where the reader came from; with DOCUMENT_FROM_CHAT the back button returns to the same place of the chat
+ */
+export const DOCUMENT_FROM_PARAM = 'from';
+
+/**
+ * Value of DOCUMENT_FROM_PARAM for a manual opened from a citation of the chat
+ */
+export const DOCUMENT_FROM_CHAT = 'chat';
+
+/**
+ * Query of the file route that asks for an attachment instead of an inline file
+ */
+export const DOCUMENT_DOWNLOAD_QUERY = 'download=1';
+
+/**
+ * Bytes of one range request of the PDF viewer, the default of pdf.js: the first one also tells the size of the file,
+ * which the BFF cannot pass as Content-Length
+ */
+export const PDF_RANGE_CHUNK_BYTES = 65_536;
+
+/**
+ * Widest a page is shown at the "fit width" zoom, in CSS pixels: wider lines of a page are harder to read than to zoom
+ */
+export const PDF_PAGE_MAX_WIDTH_PX = 820;
+
+/**
+ * Factor of one zoom step; five steps from the fit width make a page three times larger
+ */
+export const PDF_ZOOM_STEP = 1.25;
+
+/**
+ * Smallest zoom, relative to the fit width
+ */
+export const PDF_ZOOM_MIN = 0.5;
+
+/**
+ * Largest zoom, relative to the fit width
+ */
+export const PDF_ZOOM_MAX = 4;
+
+/**
+ * Largest canvas of a page, in device pixels: the canvas area limit of iOS Safari; a page larger than that at the screen
+ * density is rendered at a lower density instead of not at all
+ */
+export const PDF_MAX_CANVAS_PIXELS = 16_777_216;
+
+/**
+ * How far around the visible part pages are kept rendered, as an IntersectionObserver root margin: a screen above and
+ * below, so scrolling does not show blank pages; pages farther away release their canvas
+ */
+export const PDF_RENDER_MARGIN = '100% 0px';
+
+/**
+ * Line of the screen, as a share of its height from the top, whose page is the current one: a page counts as read once
+ * it fills the upper part of the screen, not when its last line leaves it
+ */
+export const PDF_CURRENT_PAGE_LINE = 0.3;
+
+/**
+ * Prefix of the sessionStorage key of the chat history, followed by the user id: a history is read only by the account
+ * that wrote it, even if clearing it on sign-out failed
+ */
+export const CHAT_HISTORY_STORAGE_PREFIX = 'manuals:chat:';
+
+/**
+ * Exchanges the chat history keeps, the newest: each carries the text of its fragments, and sessionStorage holds about 5 MB
+ */
+export const CHAT_HISTORY_MAX_EXCHANGES = 20;
+
+/**
+ * sessionStorage key of the scroll position the chat is left at for a manual; the chat returns there once and forgets it
+ */
+export const CHAT_SCROLL_STORAGE_KEY = 'manuals:chat-scroll';
 
 /**
  * How often the manuals page re-reads the list while a document is queued or processing
