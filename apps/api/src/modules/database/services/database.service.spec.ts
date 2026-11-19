@@ -2,7 +2,7 @@ import { createMock } from '@golevelup/ts-jest';
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
-import { ClientBase, PoolConfig } from 'pg';
+import { ClientBase, PoolClient, PoolConfig, QueryResult } from 'pg';
 import { registerTypes } from 'pgvector/pg';
 
 import { DatabaseService } from './database.service';
@@ -10,6 +10,11 @@ import { DatabaseService } from './database.service';
 jest.mock('pgvector/pg', () => ({ registerTypes: jest.fn() }));
 
 const DATABASE_URL = 'postgres://rag:rag@localhost:5432/rag';
+
+/**
+ * Spy of the query of a pooled connection, typed, for pg overloads query()
+ */
+type ClientQuerySpyType = jest.SpyInstance<Promise<QueryResult>, [string, unknown[]?]>;
 
 describe('DatabaseService (unit)', () => {
   let moduleFixture: TestingModule;
@@ -81,6 +86,61 @@ describe('DatabaseService (unit)', () => {
 
       expect(warnSpy).toHaveBeenCalledTimes(1);
       expect(warnSpy).toHaveBeenCalledWith(expect.stringMatching(/pnpm db:migrate/));
+    });
+  });
+
+  describe('transaction()', () => {
+    let client: PoolClient;
+    let statements: string[];
+
+    beforeEach(() => {
+      statements = [];
+      client = createMock<PoolClient>();
+      (jest.spyOn(client, 'query') as unknown as ClientQuerySpyType).mockImplementation(text => {
+        statements.push(text);
+
+        return Promise.resolve({ rows: [] } as unknown as QueryResult);
+      });
+      (jest.spyOn(databaseService.pool, 'connect') as unknown as jest.SpyInstance<Promise<PoolClient>, []>).mockResolvedValue(client);
+    });
+
+    it('runs the work between BEGIN and COMMIT on one connection, returns its result and releases the connection', async () => {
+      const releaseSpy = jest.spyOn(client, 'release');
+
+      const result = await databaseService.transaction(async connection => {
+        await connection.query('UPDATE documents SET status = $1', ['ready']);
+
+        return 'done';
+      });
+
+      expect(result).toBe('done');
+      expect(statements).toEqual(['BEGIN', 'UPDATE documents SET status = $1', 'COMMIT']);
+      expect(releaseSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('rolls back, rethrows the error of the work and still releases the connection', async () => {
+      const releaseSpy = jest.spyOn(client, 'release');
+      const failure = new Error('duplicate key');
+
+      await expect(
+        databaseService.transaction(() => {
+          throw failure;
+        })
+      ).rejects.toBe(failure);
+
+      expect(statements).toEqual(['BEGIN', 'ROLLBACK']);
+      expect(releaseSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('releases the connection when BEGIN itself fails', async () => {
+      const releaseSpy = jest.spyOn(client, 'release');
+
+      (jest.spyOn(client, 'query') as unknown as ClientQuerySpyType).mockImplementation(text =>
+        text === 'BEGIN' ? Promise.reject(new Error('connection lost')) : Promise.resolve({ rows: [] } as unknown as QueryResult)
+      );
+
+      await expect(databaseService.transaction(() => Promise.resolve())).rejects.toThrow('connection lost');
+      expect(releaseSpy).toHaveBeenCalledTimes(1);
     });
   });
 
