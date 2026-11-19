@@ -79,14 +79,29 @@ export const BFF_MAX_PATH_SEGMENTS = 3;
 export const BFF_METHODS_WITH_BODY: ReadonlySet<string> = new Set(['POST', 'PUT']);
 
 /**
- * Request headers forwarded to the API; the multipart boundary of an upload lives in content-type
+ * Request headers forwarded to the API: the multipart boundary of an upload lives in content-type; range, if-range and
+ * if-none-match let the PDF viewer load a document file by parts and revalidate its copy instead of downloading it again
  */
-export const BFF_FORWARDED_REQUEST_HEADERS: readonly string[] = ['content-type', 'accept'];
+export const BFF_FORWARDED_REQUEST_HEADERS: readonly string[] = ['content-type', 'accept', 'range', 'if-range', 'if-none-match'];
 
 /**
- * Response headers passed back to the browser; the request id lets a user report a failure by it
+ * Response headers passed back to the browser: the request id lets a user report a failure by it; the rest describe a
+ * document file — which bytes of how many (content-range, accept-ranges), its version and caching (etag, cache-control),
+ * how it is saved (content-disposition) and how the browser treats it (nosniff, sandbox CSP). Content-Length is not
+ * listed: Next drops it from every route handler response and sends the body chunked, so the size of a file reaches
+ * the browser only as the total of content-range
  */
-export const BFF_FORWARDED_RESPONSE_HEADERS: readonly string[] = ['content-type', REQUEST_ID_HEADER];
+export const BFF_FORWARDED_RESPONSE_HEADERS: readonly string[] = [
+  'content-type',
+  REQUEST_ID_HEADER,
+  'content-range',
+  'accept-ranges',
+  'etag',
+  'cache-control',
+  'content-disposition',
+  'x-content-type-options',
+  'content-security-policy'
+];
 
 /**
  * How often the manuals page re-reads the list while a document is queued or processing
