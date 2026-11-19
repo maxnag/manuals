@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 import { navigate } from './navigate';
-import { request } from './request';
+import { fetchAPI, request } from './request';
 import { RequestError } from './request-error';
 
 jest.mock('./navigate');
@@ -84,5 +84,37 @@ describe('request (unit)', () => {
 
     await expect(request('chat')).rejects.toThrow('Bad Gateway');
     await expect(request('chat')).rejects.toThrow('Internal Server Error');
+  });
+
+  describe('fetchAPI', () => {
+    it('returns the response with its body unread, for a body that is not JSON', async () => {
+      const bytes = Uint8Array.from([0x25, 0x50, 0x44, 0x46]);
+      const fetchSpy = jest
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValue(new Response(bytes, { status: 206, headers: { 'content-range': 'bytes 0-3/10' } }));
+      const init = { headers: { range: 'bytes=0-3' } };
+
+      const response = await fetchAPI('documents/1/file', init);
+
+      expect(fetchSpy).toHaveBeenCalledWith('/api/documents/1/file', init);
+      expect(response.status).toBe(206);
+      expect(response.bodyUsed).toBe(false);
+      expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+    });
+
+    it('throws the same RequestError as request() for a failed response', async () => {
+      jest.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ statusCode: 404, message: 'Document not found' }, { status: 404 }));
+
+      await expect(fetchAPI('documents/1/file')).rejects.toEqual(expect.objectContaining({ status: 404, message: 'Document not found' }));
+    });
+
+    it('sends the browser to the sign-in page when the session is refused', async () => {
+      jest
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValue(Response.json({ statusCode: 401, code: 'invalid_session', message: 'Sign in first' }, { status: 401 }));
+
+      await expect(fetchAPI('documents/1/file')).rejects.toBeInstanceOf(RequestError);
+      expect(navigate).toHaveBeenCalledWith('/login');
+    });
   });
 });

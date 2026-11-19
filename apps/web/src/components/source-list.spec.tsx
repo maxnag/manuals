@@ -29,7 +29,7 @@ describe('SourceList (unit)', () => {
     expect(screen.getAllByRole('listitem')).toHaveLength(2);
     expect(screen.getByText('oven.pdf')).toBeInTheDocument();
     expect(screen.getByText('p. 12')).toBeInTheDocument();
-    expect(screen.getByTitle('Ukrainian')).toHaveTextContent('uk');
+    expect(screen.getByTitle('Fragment language: Ukrainian')).toHaveTextContent('uk');
     expect(screen.getByText('Child lock')).toBeInTheDocument();
   });
 });

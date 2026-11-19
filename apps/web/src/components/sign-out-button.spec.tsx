@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
+import { readChatHistory, writeChatHistory } from '../client/chat-history';
 import { navigate } from '../client/navigate';
 import { request } from '../client/request';
 import { RequestError } from '../client/request-error';
@@ -38,5 +39,26 @@ describe('SignOutButton (unit)', () => {
 
     expect(warnSpy).toHaveBeenCalledWith('Sign-out failed: The API is unavailable');
     expect(navigate).toHaveBeenCalledWith('/login');
+  });
+
+  it('forgets the chat history of the tab, so the next user of the browser does not see it', async () => {
+    jest.mocked(request).mockResolvedValue(undefined);
+    writeChatHistory('user-a', [{ id: '1', question: 'E-5?', category: undefined }]);
+    render(<SignOutButton />);
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Sign out' }));
+
+    expect(readChatHistory('user-a')).toEqual([]);
+    expect(sessionStorage.getItem('manuals:chat:user-a')).toBeNull();
+  });
+
+  it('describes a failure that is not an Error', async () => {
+    jest.mocked(request).mockRejectedValue('network down');
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    render(<SignOutButton />);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Sign out' }));
+
+    expect(warnSpy).toHaveBeenCalledWith('Sign-out failed: network down');
   });
 });

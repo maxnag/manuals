@@ -5,6 +5,7 @@ import { SWRConfig } from 'swr';
 
 import type { ICategory, IChatResponse, IProviderSettingsResponse } from '@manuals/shared';
 
+import { forgetChatHistories, rememberChatScroll, writeChatHistory } from '../client/chat-history';
 import { request } from '../client/request';
 import { RequestError } from '../client/request-error';
 import ChatPage from './page';
@@ -79,6 +80,10 @@ const fakeAPI = (answer: (question: string) => Promise<IChatResponse>): void => 
 };
 
 describe('ChatPage (unit)', () => {
+  beforeEach(() => {
+    forgetChatHistories();
+  });
+
   afterEach(() => {
     jest.resetAllMocks();
   });
@@ -246,5 +251,37 @@ describe('ChatPage (unit)', () => {
 
     expect(await screen.findByText('done')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Clear chat' })).toBeEnabled();
+  });
+
+  describe('back from a cited manual', () => {
+    beforeEach(() => {
+      sessionStorage.clear();
+    });
+
+    it('shows the answers of the tab and returns to where the chat was left, once', async () => {
+      const scrollSpy = jest.spyOn(window, 'scrollTo').mockImplementation();
+
+      fakeAPI(question => Promise.resolve(response(`answer to ${question}`)));
+      writeChatHistory('', [{ id: '1', question: 'E-5?', category: undefined, response: response('answer to E-5?') }]);
+      window.scrollY = 900;
+      rememberChatScroll();
+      renderPage();
+
+      expect(await screen.findByText('answer to E-5?')).toBeInTheDocument();
+      expect(scrollSpy).toHaveBeenCalledTimes(1);
+      expect(scrollSpy).toHaveBeenCalledWith(0, 900);
+      expect(sessionStorage.getItem('manuals:chat-scroll')).toBeNull();
+    });
+
+    it('starts at the top when no place was remembered', async () => {
+      const scrollSpy = jest.spyOn(window, 'scrollTo').mockImplementation();
+
+      fakeAPI(question => Promise.resolve(response(`answer to ${question}`)));
+      writeChatHistory('', [{ id: '1', question: 'E-5?', category: undefined, response: response('answer to E-5?') }]);
+      renderPage();
+
+      expect(await screen.findByText('answer to E-5?')).toBeInTheDocument();
+      expect(scrollSpy).not.toHaveBeenCalled();
+    });
   });
 });

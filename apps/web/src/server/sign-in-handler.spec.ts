@@ -111,4 +111,14 @@ describe('handleSignIn (unit)', () => {
     expect(sentRequestId(fetchSpy)).toMatch(UUID);
     expect(warnSpy).toHaveBeenCalledWith(expect.objectContaining({ [LOG_REQUEST_ID_KEY]: sentRequestId(fetchSpy) }));
   });
+
+  it('describes a failure that is not an Error', async () => {
+    jest.spyOn(globalThis, 'fetch').mockRejectedValue('socket hang up');
+    const warnSpy = jest.spyOn(logger, 'warn');
+
+    const response = await handleSignIn('auth/login', browserRequest());
+
+    expect(response.status).toBe(502);
+    expect(warnSpy).toHaveBeenCalledWith(expect.objectContaining({ reason: 'socket hang up' }));
+  });
 });

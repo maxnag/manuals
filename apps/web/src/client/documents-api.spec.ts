@@ -1,4 +1,4 @@
-import { deleteDocument, listDocuments, uploadDocument } from './documents-api';
+import { deleteDocument, listDocuments, readDocument, uploadDocument } from './documents-api';
 import { request } from './request';
 import { RequestError } from './request-error';
 
@@ -25,6 +25,19 @@ describe('documents-api (unit)', () => {
 
     await expect(listDocuments()).resolves.toEqual([]);
     expect(request).toHaveBeenCalledWith('documents');
+  });
+
+  it('readDocument reads one manual by id', async () => {
+    jest.mocked(request).mockResolvedValue({ id: 'd1' });
+
+    await expect(readDocument('d1')).resolves.toEqual({ id: 'd1' });
+    expect(request).toHaveBeenCalledWith('documents/d1');
+  });
+
+  it('readDocument passes a 404 on', async () => {
+    jest.mocked(request).mockRejectedValue(new RequestError(404, 'Document not found'));
+
+    await expect(readDocument('d1')).rejects.toEqual(expect.objectContaining({ status: 404 }));
   });
 
   describe('uploadDocument', () => {
