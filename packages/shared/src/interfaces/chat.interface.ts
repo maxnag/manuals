@@ -24,6 +24,13 @@ export interface IChatRequest {
  */
 export interface ISource {
   /**
+   * Id of the manual; GET /api/documents/{document_id}/file returns its original file
+   *
+   * @var {string}
+   */
+  readonly document_id: string;
+
+  /**
    * File name of the manual
    *
    * @var {string}

@@ -7,13 +7,17 @@ import {
   Injectable,
   Logger,
   NotFoundException,
-  ServiceUnavailableException
+  ServiceUnavailableException,
+  StreamableFile
 } from '@nestjs/common';
 import { Queue } from 'bullmq';
 
 import { DocumentStatusEnum, IDocument, IDocumentUpload } from '@manuals/shared';
 
 import {
+  DOCUMENT_FILE_CACHE_CONTROL,
+  DOCUMENT_FILE_CONTENT_SECURITY_POLICY,
+  DOCUMENT_FILE_CONTENT_TYPE,
   DOCUMENT_PDF_SIGNATURE,
   FILE_STORAGE,
   INGESTION_JOB_ATTEMPTS,
@@ -25,7 +29,9 @@ import { DocumentRepository } from '../../ingestion/repositories/document.reposi
 import { WorkspaceProvidersService } from '../../providers/services/workspace-providers.service';
 import type { IFileStorage } from '../../storage/interfaces/file-storage.interface';
 import { uploadFileName } from '../helpers/file-name.helper';
+import { allowsRange, contentDisposition, isRangeSatisfiable, matchesETag, parseByteRange } from '../helpers/file-response.helper';
 import { documentStorageKey } from '../helpers/storage-key.helper';
+import { IDocumentFileRequest, IDocumentFileResponse } from '../interfaces/document-file.interface';
 import { IIngestionJob } from '../interfaces/ingestion-job.interface';
 
 /**
@@ -126,6 +132,83 @@ export class DocumentsService {
     }
 
     return document;
+  }
+
+  /**
+   * The stored file of a document of the workspace, whole or one byte range of it, in any processing state: a document
+   * being reindexed stays readable. The entity tag is the file hash, so a new version under the same id is a new tag
+   *
+   * @param {string} workspaceId
+   * @param {string} documentId
+   * @param {IDocumentFileRequest} request
+   *
+   * @throws {NotFoundException} If the workspace has no such document or its file is not stored (manuals ingested from
+   * the command line keep their files where they were read from)
+   *
+   * @returns {Promise<IDocumentFileResponse>}
+   */
+  async readFile(workspaceId: string, documentId: string, request: IDocumentFileRequest): Promise<IDocumentFileResponse> {
+    const document = await this.documentRepository.findFile(workspaceId, documentId);
+    const key = documentStorageKey(workspaceId, documentId);
+    const size = document === null ? null : await this.fileStorage.size(key);
+
+    if (document === null || size === null) {
+      throw new NotFoundException('Document not found');
+    }
+
+    const etag = `"${document.file_hash}"`;
+    const headers = {
+      'Accept-Ranges': 'bytes',
+      ETag: etag,
+      'Cache-Control': DOCUMENT_FILE_CACHE_CONTROL,
+      'Content-Security-Policy': DOCUMENT_FILE_CONTENT_SECURITY_POLICY,
+      'X-Content-Type-Options': 'nosniff'
+    };
+
+    if (matchesETag(request.ifNoneMatch, etag)) {
+      return { status: HttpStatus.NOT_MODIFIED, headers, file: null };
+    }
+
+    const range = allowsRange(request.ifRange, etag) ? parseByteRange(request.range, size) : null;
+
+    if (range !== null && !isRangeSatisfiable(range, size)) {
+      return {
+        status: HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE,
+        headers: { ...headers, 'Content-Range': `bytes */${size}` },
+        file: null
+      };
+    }
+
+    const file = new StreamableFile(this.fileStorage.stream(key, range ?? undefined), {
+      type: DOCUMENT_FILE_CONTENT_TYPE,
+      disposition: contentDisposition(document.source_file, request.download),
+      length: range === null ? size : range.end - range.start + 1
+    })
+      .setErrorLogger(error =>
+        this.logger.warn({ message: 'Document file response failed', document_id: documentId, reason: error.message })
+      )
+      .setErrorHandler((error, response) => {
+        this.logger.warn({ message: 'Document file stream failed', document_id: documentId, reason: error.message });
+
+        if (response.destroyed) {
+          return;
+        }
+
+        if (response.headersSent) {
+          response.destroy?.();
+
+          return;
+        }
+
+        response.statusCode = HttpStatus.INTERNAL_SERVER_ERROR;
+        response.end();
+      });
+
+    this.logger.debug({ message: 'Document file sent', document_id: documentId, bytes: size, range });
+
+    return range === null
+      ? { status: HttpStatus.OK, headers, file }
+      : { status: HttpStatus.PARTIAL_CONTENT, headers: { ...headers, 'Content-Range': `bytes ${range.start}-${range.end}/${size}` }, file };
   }
 
   /**

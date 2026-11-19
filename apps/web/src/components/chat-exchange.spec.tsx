@@ -7,6 +7,7 @@ import { ChatExchange } from './chat-exchange';
 
 const CHUNK = {
   chunk_id: 'c1',
+  document_id: '7c9e2f1a-58b4-4d1e-9a63-2f0c1d8e4b17',
   content: 'E-5: temperature sensor fault',
   source_file: 'oven.pdf',
   page: 12,

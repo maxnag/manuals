@@ -80,6 +80,31 @@ export const FILE_STORAGE = 'FILE_STORAGE';
 export const DOCUMENT_PDF_SIGNATURE = '%PDF-';
 
 /**
+ * Extension of a stored upload, with its dot as in INGEST_FORMAT_BY_EXTENSION: uploads are PDF only, checked by
+ * DOCUMENT_PDF_SIGNATURE; another upload format passes its own extension to the storage key
+ */
+export const DOCUMENT_STORAGE_DEFAULT_EXTENSION = '.pdf';
+
+/**
+ * Media type of stored document file: uploads are PDF only, checked by DOCUMENT_PDF_SIGNATURE
+ */
+export const DOCUMENT_FILE_CONTENT_TYPE = 'application/pdf';
+
+/**
+ * Caching of a document file: only the browser of the user keeps it (private, never a shared proxy), and it asks the
+ * API every time whether its copy is current (no-cache); the ETag answers with 304 and no body while the file is the same,
+ * so a new version stored under the same document id is never shown stale
+ */
+export const DOCUMENT_FILE_CACHE_CONTROL = 'private, no-cache';
+
+/**
+ * Content-Security-Policy of a document file: a user's PDF opened straight from the API runs as a sandboxed document,
+ * so nothing in it acts on the API origin. The web app shows PDFs with its own viewer, which reads the file and is not
+ * affected; a browser may refuse its built-in PDF viewer in a sandbox, so opening the raw URL is not the way to read
+ */
+export const DOCUMENT_FILE_CONTENT_SECURITY_POLICY = 'sandbox';
+
+/**
  * BullMQ queue of uploaded documents waiting for ingestion
  */
 export const INGESTION_QUEUE = 'ingestion';

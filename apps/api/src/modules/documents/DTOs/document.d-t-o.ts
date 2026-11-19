@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsNotEmpty, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
+import { IsBooleanString, IsNotEmpty, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 
 import { CHAT_CATEGORY_MAX_LENGTH, DOCUMENT_SOURCE_FILE_MAX_LENGTH, IDocumentUpload } from '@manuals/shared';
 
@@ -39,4 +39,19 @@ export class DocumentUploadDTO implements IDocumentUpload {
   @IsOptional()
   @Matches(/^[a-z]{2}(,[a-z]{2})*$/, { message: 'languages must be comma-separated ISO 639-1 codes, e.g. "en,uk"' })
   readonly languages?: string;
+}
+
+/**
+ * Query of GET /api/documents/:id/file
+ */
+export class DocumentFileQueryDTO {
+  /**
+   * Whether the file is saved as a download
+   *
+   * @var {string}
+   */
+  @ApiPropertyOptional({ description: '"true" or "1" saves the file as a download; otherwise the browser shows it', example: 'true' })
+  @IsOptional()
+  @IsBooleanString()
+  readonly download?: string;
 }

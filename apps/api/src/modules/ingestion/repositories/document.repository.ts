@@ -6,6 +6,7 @@ import { DocumentStatusEnum, IDocument } from '@manuals/shared';
 
 import { DatabaseService } from '../../database/services/database.service';
 import {
+  IDocumentFile,
   IDocumentReplacement,
   IDocumentState,
   IDuplicateDocument,
@@ -269,6 +270,23 @@ export class DocumentRepository {
     );
 
     return rows[0] === undefined ? null : toDocument(rows[0]);
+  }
+
+  /**
+   * File name and content hash of a document of the workspace, in any processing state
+   *
+   * @param {string} workspaceId
+   * @param {string} documentId
+   *
+   * @returns {Promise<IDocumentFile | null>}
+   */
+  async findFile(workspaceId: string, documentId: string): Promise<IDocumentFile | null> {
+    const { rows } = await this.databaseService.query<IDocumentFile>(
+      'SELECT source_file, file_hash FROM documents WHERE workspace_id = $1 AND id = $2',
+      [workspaceId, documentId]
+    );
+
+    return rows[0] ?? null;
   }
 
   /**
