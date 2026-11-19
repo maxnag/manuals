@@ -237,7 +237,8 @@ One server with Docker Compose; a version tag deploys it. A release raises the v
 
 ```bash
 pnpm release --dry-run    # prints the next version and every reason the release would stop; changes nothing
-pnpm release              # on a clean main: patch +1 in every package.json, commit "chore(release): v1.2.4", tag v1.2.4
+pnpm release              # on a clean main: patch +1 in every package.json (fixes), commit "chore(release): v1.2.4", tag v1.2.4
+pnpm release --minor      # a new feature: 1.2.3 → 1.3.0; --major for a breaking change: 1.2.3 → 2.0.0
 git push --follow-tags    # pushes the commit and the tag: the tag deploys
 ```
 
@@ -372,7 +373,7 @@ pnpm test:e2e             # API end-to-end tests on the rag_test database (pnpm 
 pnpm typecheck && pnpm lint && pnpm prettier
 pnpm eval                 # answer quality on eval/fixtures.json; --retrieval-only for search metrics in seconds
 pnpm ingest -- --help     # index manuals from the command line
-pnpm release              # raise the patch version of every package.json, commit and tag it (Deployment); --dry-run to preview
+pnpm release              # raise the version of every package.json (patch; --minor, --major), commit and tag it (Deployment); --dry-run to preview
 ```
 
 ```
