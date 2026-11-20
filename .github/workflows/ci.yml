@@ -23,6 +23,10 @@ jobs:
           node-version: 24.22.3
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # Known HIGH and CRITICAL vulnerabilities in the dependencies that ship in the images (dev dependencies do not), on
+      # every push: seconds, no image build. The deploy workflow scans the whole images, the OS included, with Trivy
+      - name: Audit of the production dependencies
+        run: pnpm audit --prod --audit-level high
       - name: One version in every package.json
         run: node scripts/version.mts check
       # First: it builds @manuals/shared and generates the route types of Next.js, which the type-aware lint reads
