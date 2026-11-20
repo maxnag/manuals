@@ -1,17 +1,28 @@
 name: CI
 
-# Every push to a branch and every pull request; a release tag runs the same checks as the first job of the deploy workflow.
+# Once per commit of a pull request; a release tag runs the same checks as the first job of the deploy workflow. Nothing
+# else runs them: a pushed branch without a pull request, the merge into main and the release commit would each check
+# code a pull request or the tag checks anyway, and every run spends the Actions minutes of the account, which the
+# deploy needs too: it stops when they run out. The pull request checks its merge result with main; the tag checks
+# main right before it ships. A draft pull request waits until it is ready for review. Without runs on main, a new
+# pull request starts with a cold pnpm cache: a cache is shared only from the base branch or main.
 on:
   pull_request:
-  push:
-    branches: ['**']
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore: ['**/README.md', 'docs/**']
   workflow_call:
+
+# A new commit of a pull request cancels the run of the previous one; a release tag always finishes
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
   checks:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
