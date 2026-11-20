@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@manuals/shared": "workspace:*",
-    "next": "16.4.5",
+    "next": "16.4.6",
     "pdfjs-dist": "6.5.438",
     "pino": "10.4.0",
     "pino-opentelemetry-transport": "4.0.2",
@@ -27,7 +27,7 @@
     "@testing-library/dom": "10.4.2",
     "@testing-library/jest-dom": "7.0.1",
     "@testing-library/react": "16.3.3",
-    "@testing-library/user-event": "14.6.8",
+    "@testing-library/user-event": "14.6.10",
     "@types/jest": "30.0.0",
     "@types/node": "24.19.2",
     "@types/react": "19.3.0",

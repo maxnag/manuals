@@ -12,3 +12,8 @@ allowBuilds:
   '@scarf/scarf': false
   msgpackr-extract: false
   protobufjs: false
+
+# A version becomes installable 7 days after its release (in minutes): most hijacked or
+# broken releases are spotted and unpublished within days. A fix that cannot wait goes to
+# minimumReleaseAgeExclude by exact version ('pkg@x.y.z'), with the reason, until it is 7 days old.
+minimumReleaseAge: 10080

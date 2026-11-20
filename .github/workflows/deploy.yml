@@ -52,12 +52,13 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/setup-buildx-action@v4.4.1
+      # Built into the local Docker first: an image is pushed only after the scan below passes
       - name: API image
         uses: docker/build-push-action@v7.4.0
         with:
           context: .
           target: api
-          push: true
+          load: true
           tags: ${{ env.IMAGE_PREFIX }}-api:${{ env.TAG }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
@@ -66,9 +67,34 @@ jobs:
         with:
           context: .
           target: web
-          push: true
+          load: true
           tags: ${{ env.IMAGE_PREFIX }}-web:${{ env.TAG }}
           cache-from: type=gha
+      # A fixed release of Trivy, checked against its own SHA-256 kept here: a replaced release asset fails the check
+      - name: Trivy
+        env:
+          TRIVY_VERSION: 0.76.2
+          TRIVY_SHA256: bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
+        run: |
+          archive="$RUNNER_TEMP/trivy.tar.gz"
+          curl -fsSLo "$archive" \
+            "https://github.com/aquasecurity/trivy/releases/download/v$TRIVY_VERSION/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "$TRIVY_SHA256  $archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP" trivy
+          sudo install -m 755 "$RUNNER_TEMP/trivy" /usr/local/bin/trivy
+      # Fails on a HIGH or CRITICAL vulnerability that already has a fix, and on a secret left in a layer.
+      # Vulnerabilities without a fix are skipped: nothing can be upgraded for them. Both images are scanned either way.
+      - name: Scan the images
+        run: |
+          status=0
+          for image in "$IMAGE_PREFIX-api:$TAG" "$IMAGE_PREFIX-web:$TAG"; do
+            trivy image --no-progress --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1 "$image" || status=1
+          done
+          exit $status
+      - name: Push the images
+        run: |
+          docker push "$IMAGE_PREFIX-api:$TAG"
+          docker push "$IMAGE_PREFIX-web:$TAG"
 
   deploy:
     needs: images

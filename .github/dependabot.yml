@@ -1,0 +1,61 @@
+# Weekly version updates, one grouped pull request per ecosystem.
+# - cooldown matches minimumReleaseAge in pnpm-workspace.yaml (7 days): a newer
+#   proposal would fail the frozen install in CI.
+# - Major versions are ignored: each one is a planned migration, not a routine bump.
+# Security updates are not delayed by cooldown; a fix younger than 7 days must be
+# added to minimumReleaseAgeExclude by exact version.
+version: 2
+
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+    groups:
+      npm:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: chore
+      include: scope
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+    groups:
+      github-actions:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: chore
+      include: scope
+
+  - package-ecosystem: docker-compose
+    directories:
+      - /
+      - /deploy
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+    groups:
+      docker-compose:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: chore
+      include: scope
