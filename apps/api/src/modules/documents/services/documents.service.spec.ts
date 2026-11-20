@@ -16,11 +16,13 @@ import { Readable } from 'node:stream';
 
 import { DocumentStatusEnum, IDocument } from '@manuals/shared';
 
-import { FILE_STORAGE, INGESTION_QUEUE } from '../../../constants';
+import { DOCUMENT_FILE_NAME_ATTEMPTS, DOCUMENT_FILE_NAME_MAX_NUMBER, FILE_STORAGE, INGESTION_QUEUE } from '../../../constants';
+import { sha256 } from '../../../helpers/hash.helper';
 import { DocumentRepository } from '../../ingestion/repositories/document.repository';
 import { IWorkspaceProviders } from '../../providers/interfaces/workspace-providers.interface';
 import { WorkspaceProvidersService } from '../../providers/services/workspace-providers.service';
 import type { IFileStorage } from '../../storage/interfaces/file-storage.interface';
+import { numberedFileName } from '../helpers/file-name.helper';
 import { DocumentsService } from './documents.service';
 
 const WORKSPACE_ID = '7b1f0c1e-3c55-4c43-9c43-2d5a8f1e9a10';
@@ -30,6 +32,7 @@ const DOCUMENT_ID = '2c4e6a8b-0d1f-4a3c-9e5b-7d9f1b3d5f70';
 const FILE_HASH = '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08';
 const ETAG = `"${FILE_HASH}"`;
 const FILE_SIZE = 1000;
+const FILE_HASH_OF_PDF = sha256(PDF);
 
 /**
  * Response of the file route as a stream error handler sees it
@@ -88,6 +91,7 @@ describe('DocumentsService (unit)', () => {
     fileStorage = moduleFixture.get(FILE_STORAGE);
     ingestionQueue = moduleFixture.get(getQueueToken(INGESTION_QUEUE));
     jest.spyOn(documentRepository, 'findByHash').mockResolvedValue(null);
+    jest.spyOn(documentRepository, 'findSourceFilesStartingWith').mockResolvedValue([]);
     jest.spyOn(documentRepository, 'createPending').mockResolvedValue(documentOf('doc-1', DocumentStatusEnum.PENDING));
     jest.spyOn(Logger.prototype, 'log').mockImplementation();
     jest.spyOn(Logger.prototype, 'warn').mockImplementation();
@@ -147,6 +151,74 @@ describe('DocumentsService (unit)', () => {
 
       await expect(service.upload(WORKSPACE_ID, fileOf(PDF), { category: 'oven' })).resolves.toBe(existing);
       expect(createSpy).not.toHaveBeenCalled();
+    });
+
+    it('registers the upload under its own name when no document of the workspace has it', async () => {
+      const findSpy = jest.spyOn(documentRepository, 'findSourceFilesStartingWith').mockResolvedValue(['oven-hob.pdf']);
+      const createSpy = jest.spyOn(documentRepository, 'createPending');
+
+      await service.upload(WORKSPACE_ID, fileOf(PDF, 'oven.pdf'), { category: 'oven', title: 'Oven' });
+
+      expect(findSpy).toHaveBeenCalledWith(WORKSPACE_ID, 'oven');
+      expect(createSpy).toHaveBeenCalledWith({
+        workspaceId: WORKSPACE_ID,
+        sourceFile: 'oven.pdf',
+        title: 'Oven',
+        category: 'oven',
+        fileHash: FILE_HASH_OF_PDF
+      });
+    });
+
+    it('registers a new file under a taken name as a new document with the first free number', async () => {
+      const createSpy = jest.spyOn(documentRepository, 'createPending');
+
+      jest.spyOn(documentRepository, 'findSourceFilesStartingWith').mockResolvedValue(['oven.pdf', 'oven (1).pdf']);
+
+      await service.upload(WORKSPACE_ID, fileOf(PDF, 'oven.pdf'), { category: 'oven' });
+
+      expect(createSpy).toHaveBeenCalledTimes(1);
+      expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({ sourceFile: 'oven (2).pdf' }));
+    });
+
+    it('looks for a free name again when another upload takes the chosen one first', async () => {
+      const putSpy = jest.spyOn(fileStorage, 'put');
+      const createSpy = jest
+        .spyOn(documentRepository, 'createPending')
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(documentOf('doc-2', DocumentStatusEnum.PENDING));
+
+      jest.spyOn(documentRepository, 'findSourceFilesStartingWith').mockResolvedValueOnce([]).mockResolvedValueOnce(['oven.pdf']);
+
+      await expect(service.upload(WORKSPACE_ID, fileOf(PDF, 'oven.pdf'), { category: 'oven' })).resolves.toMatchObject({ id: 'doc-2' });
+      expect(createSpy.mock.calls.map(([pending]) => pending.sourceFile)).toEqual(['oven.pdf', 'oven (1).pdf']);
+      expect(putSpy).toHaveBeenCalledTimes(1);
+      expect(putSpy).toHaveBeenCalledWith(`${WORKSPACE_ID}/doc-2.pdf`, PDF);
+    });
+
+    it(`answers 409 and stores nothing when other uploads take the free name on all ${DOCUMENT_FILE_NAME_ATTEMPTS} attempts`, async () => {
+      const createSpy = jest.spyOn(documentRepository, 'createPending').mockResolvedValue(null);
+      const putSpy = jest.spyOn(fileStorage, 'put');
+      const addSpy = jest.spyOn(ingestionQueue, 'add');
+
+      jest.spyOn(documentRepository, 'findSourceFilesStartingWith').mockResolvedValue([]);
+
+      await expect(service.upload(WORKSPACE_ID, fileOf(PDF), { category: 'oven' })).rejects.toBeInstanceOf(ConflictException);
+      expect(createSpy).toHaveBeenCalledTimes(DOCUMENT_FILE_NAME_ATTEMPTS);
+      expect(putSpy).not.toHaveBeenCalled();
+      expect(addSpy).not.toHaveBeenCalled();
+    });
+
+    it('answers 409 and stores nothing when every numbered name is taken', async () => {
+      const createSpy = jest.spyOn(documentRepository, 'createPending');
+      const putSpy = jest.spyOn(fileStorage, 'put');
+
+      jest
+        .spyOn(documentRepository, 'findSourceFilesStartingWith')
+        .mockResolvedValue(Array.from({ length: DOCUMENT_FILE_NAME_MAX_NUMBER + 1 }, (_, number) => numberedFileName('oven.pdf', number)));
+
+      await expect(service.upload(WORKSPACE_ID, fileOf(PDF, 'oven.pdf'), { category: 'oven' })).rejects.toBeInstanceOf(ConflictException);
+      expect(createSpy).not.toHaveBeenCalled();
+      expect(putSpy).not.toHaveBeenCalled();
     });
 
     it('marks the document failed and answers 503 when the file cannot be stored', async () => {

@@ -306,5 +306,65 @@ describe('Ingestion repositories (e2e, rag_test)', () => {
         await expect(documentRepository.findWorkspaceIdsByStatus(DocumentStatusEnum.READY)).resolves.toEqual([]);
       });
     });
+
+    describe('createPending()', () => {
+      const pending = {
+        workspaceId: DEFAULT_WORKSPACE_ID,
+        sourceFile: 'oven.pdf',
+        title: null,
+        category: 'oven',
+        fileHash: 'upload-hash-1'
+      };
+
+      it('creates a pending document of the upload', async () => {
+        await expect(documentRepository.createPending(pending)).resolves.toMatchObject({
+          source_file: 'oven.pdf',
+          category: 'oven',
+          status: DocumentStatusEnum.PENDING,
+          chunk_count: 0
+        });
+      });
+
+      it('stores nothing and leaves the document of a taken name as it was', async () => {
+        const documentId = await documentRepository.replace(replacement({ sourceFile: 'oven.pdf' }));
+
+        await expect(documentRepository.createPending({ ...pending, category: 'hob', fileHash: 'upload-hash-2' })).resolves.toBeNull();
+        await expect(documentRepository.findById(DEFAULT_WORKSPACE_ID, documentId)).resolves.toMatchObject({
+          category: 'oven',
+          status: DocumentStatusEnum.READY,
+          chunk_count: 2
+        });
+        await expect(documentRepository.findFile(DEFAULT_WORKSPACE_ID, documentId)).resolves.toMatchObject({ file_hash: 'file-hash-1' });
+        await expect(documentCount()).resolves.toBe(1);
+      });
+
+      it('takes a name that only another workspace has', async () => {
+        await documentRepository.replace(replacement({ workspaceId: OTHER_WORKSPACE_ID, sourceFile: 'oven.pdf' }));
+
+        await expect(documentRepository.createPending(pending)).resolves.toMatchObject({ source_file: 'oven.pdf' });
+        await expect(documentCount()).resolves.toBe(2);
+      });
+    });
+
+    describe('findSourceFilesStartingWith()', () => {
+      it('gives the names of the workspace that start with the prefix, the prefix taken literally', async () => {
+        for (const sourceFile of ['oven.pdf', 'oven (1).pdf', 'oven_100%.pdf', 'hob.pdf']) {
+          await documentRepository.replace(replacement({ sourceFile, fileHash: sourceFile }));
+        }
+
+        await expect(documentRepository.findSourceFilesStartingWith(DEFAULT_WORKSPACE_ID, 'oven')).resolves.toEqual(
+          expect.arrayContaining(['oven (1).pdf', 'oven.pdf', 'oven_100%.pdf'])
+        );
+        await expect(documentRepository.findSourceFilesStartingWith(DEFAULT_WORKSPACE_ID, 'oven')).resolves.toHaveLength(3);
+        await expect(documentRepository.findSourceFilesStartingWith(DEFAULT_WORKSPACE_ID, 'oven_1')).resolves.toEqual(['oven_100%.pdf']);
+        await expect(documentRepository.findSourceFilesStartingWith(DEFAULT_WORKSPACE_ID, 'ov%')).resolves.toEqual([]);
+      });
+
+      it('never gives the names of another workspace', async () => {
+        await documentRepository.replace(replacement({ workspaceId: OTHER_WORKSPACE_ID, sourceFile: 'oven.pdf' }));
+
+        await expect(documentRepository.findSourceFilesStartingWith(DEFAULT_WORKSPACE_ID, 'oven')).resolves.toEqual([]);
+      });
+    });
   });
 });

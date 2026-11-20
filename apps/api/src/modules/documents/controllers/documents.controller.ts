@@ -90,11 +90,12 @@ export class DocumentsController {
     summary: 'Upload a manual',
     description:
       'Stores the PDF and processes it in the background: poll GET /api/documents/{id} until `status` is `ready` (or `failed`). ' +
-      'A file the workspace already has is returned as is; a file of the same name becomes a new version of that document.'
+      'A file the workspace already has is returned as is, whatever its name; a new file under a taken name is stored as a new document named "manual (1).pdf".'
   })
   @ApiAcceptedResponse({ description: 'The document, `status: pending` (or the existing one)' })
   @ApiBadRequestResponse({ description: 'No file, not a PDF, or invalid fields' })
   @ApiPayloadTooLargeResponse({ description: 'The file is larger than 50 MB' })
+  @ApiConflictResponse({ description: 'The workspace has no API key, or no free name is left for the file' })
   create(
     @UploadedFile() file: Express.Multer.File | undefined,
     @Body() body: DocumentUploadDTO,

@@ -5,7 +5,7 @@ import { DocumentStatusEnum } from '../enums';
  */
 export interface IDocument {
   /**
-   * Document id; stays the same when a new version of the file replaces the old one
+   * Document id; stays the same when the CLI ingests a new version of the file
    *
    * @var {string}
    */

@@ -18,6 +18,7 @@ import {
   DOCUMENT_FILE_CACHE_CONTROL,
   DOCUMENT_FILE_CONTENT_SECURITY_POLICY,
   DOCUMENT_FILE_CONTENT_TYPE,
+  DOCUMENT_FILE_NAME_ATTEMPTS,
   DOCUMENT_PDF_SIGNATURE,
   FILE_STORAGE,
   INGESTION_JOB_ATTEMPTS,
@@ -25,10 +26,11 @@ import {
   INGESTION_QUEUE
 } from '../../../constants';
 import { sha256 } from '../../../helpers/hash.helper';
+import { IPendingDocument } from '../../ingestion/interfaces/document-storage.interface';
 import { DocumentRepository } from '../../ingestion/repositories/document.repository';
 import { WorkspaceProvidersService } from '../../providers/services/workspace-providers.service';
 import type { IFileStorage } from '../../storage/interfaces/file-storage.interface';
-import { uploadFileName } from '../helpers/file-name.helper';
+import { fileNamePrefix, freeFileName, uploadFileName } from '../helpers/file-name.helper';
 import { allowsRange, contentDisposition, isRangeSatisfiable, matchesETag, parseByteRange } from '../helpers/file-response.helper';
 import { documentStorageKey } from '../helpers/storage-key.helper';
 import { IDocumentFileRequest, IDocumentFileResponse } from '../interfaces/document-file.interface';
@@ -60,8 +62,8 @@ export class DocumentsService {
   ) {}
 
   /**
-   * Accepts a PDF: a file the workspace already has is returned as is, anything else is stored and queued.
-   * A file of the same name becomes a new version of that document
+   * Accepts a PDF: a document is its content, so a file the workspace already has is returned as is, whatever its name,
+   * and any other file becomes a new document, stored and queued. A new file under a taken name gets a numbered one
    *
    * @param {string} workspaceId
    * @param {Express.Multer.File | undefined} file
@@ -70,7 +72,7 @@ export class DocumentsService {
    *
    * @throws {BadRequestException} If there is no file or it is not a PDF
    * @throws {ConflictException} If the workspace has no API key and may not use the providers of the server: refused
-   * before anything is stored, rather than queued to fail
+   * before anything is stored, rather than queued to fail; or if no free name is found for the file
    * @throws {ServiceUnavailableException} If the file cannot be stored or queued
    *
    * @returns {Promise<IDocument>}
@@ -100,7 +102,7 @@ export class DocumentsService {
       return existing;
     }
 
-    const document = await this.documentRepository.createPending({
+    const document = await this.createUnderFreeName({
       workspaceId,
       sourceFile: uploadFileName(file.originalname),
       title: upload.title ?? null,
@@ -285,6 +287,37 @@ export class DocumentsService {
     this.logger.log({ message: 'Documents queued for reindexing', workspace_id: workspaceId, documents: documents.length });
 
     return documents.length;
+  }
+
+  /**
+   * Registers the upload under its name, or under the first free numbered one when the name is taken. Another upload
+   * may take the chosen name before the insert: the insert then stores nothing, and the next attempt looks again
+   *
+   * @param {IPendingDocument} pending
+   *
+   * @throws {ConflictException} If every numbered name is taken, or other uploads took the free one on every attempt
+   *
+   * @returns {Promise<IDocument>}
+   */
+  private async createUnderFreeName(pending: IPendingDocument): Promise<IDocument> {
+    for (let attempt = 1; attempt <= DOCUMENT_FILE_NAME_ATTEMPTS; attempt++) {
+      const taken = await this.documentRepository.findSourceFilesStartingWith(pending.workspaceId, fileNamePrefix(pending.sourceFile));
+      const sourceFile = freeFileName(pending.sourceFile, new Set(taken));
+
+      if (sourceFile === null) {
+        throw new ConflictException('The workspace has too many files of this name; rename the file and upload it again');
+      }
+
+      const document = await this.documentRepository.createPending({ ...pending, sourceFile });
+
+      if (document !== null) {
+        return document;
+      }
+
+      this.logger.debug({ message: 'Upload name taken meanwhile, looking again', attempt });
+    }
+
+    throw new ConflictException('Other uploads of the same name are in progress; upload the file again');
   }
 
   /**
