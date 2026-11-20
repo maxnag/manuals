@@ -159,7 +159,7 @@ describe('McpService (unit)', () => {
     expect(retrieveSpy).toHaveBeenCalledWith({
       workspaceId: WORKSPACE_ID,
       question: ANALYZED.question,
-      category: 'oven',
+      categories: ['oven'],
       providers: PROVIDERS
     });
     expect(payloadOf(result)).toEqual({
@@ -218,7 +218,7 @@ describe('McpService (unit)', () => {
   });
 
   it('lists the categories of the configured workspace', async () => {
-    const categories = [{ category: 'oven', documents: 1, languages: ['ro', 'uk'] }];
+    const categories = [{ category: 'oven', documents: 1, languages: ['ro', 'uk'], selected: false }];
     const listSpy = jest.spyOn(searchService, 'listCategories').mockResolvedValue(categories);
 
     expect(payloadOf(await callTool(MCP_TOOL_CATEGORIES))).toEqual(categories);

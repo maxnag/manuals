@@ -38,14 +38,16 @@ export class SearchService {
   ) {}
 
   /**
-   * Categories of the workspace manuals
+   * Categories of the workspace manuals; with selected categories, those categories, marked, and the other categories
+   * of the manuals that have all of them
    *
    * @param {string} workspaceId
+   * @param {string[]} selected
    *
    * @returns {Promise<ICategory[]>}
    */
-  listCategories(workspaceId: string): Promise<ICategory[]> {
-    return this.searchRepository.findCategories(workspaceId);
+  listCategories(workspaceId: string, selected: readonly string[] = []): Promise<ICategory[]> {
+    return this.searchRepository.findCategories(workspaceId, selected);
   }
 
   /**
@@ -83,7 +85,7 @@ export class SearchService {
           modelId,
           dims,
           vector,
-          category: request.category,
+          categories: request.categories ?? [],
           limit: SEARCH_CANDIDATES_PER_QUERY
         })
       )

@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { GuardrailCodeEnum, IChatResponse, ISource } from '@manuals/shared';
 
 import { LANGUAGE_QUERY_TIE_MARGIN } from '../../../constants';
+import { IChatQuery } from '../../chat/interfaces/chat.interface';
 import { ChatService } from '../../chat/services/chat.service';
 import { EnvType } from '../../config/helpers/env.helper';
 import { LanguageDetectorService } from '../../language/services/language-detector.service';
@@ -79,9 +80,14 @@ export class EvalService {
    * @returns {Promise<IEvalCaseResult>}
    */
   async evaluate(evalCase: IEvalCase, options: IEvalOptions): Promise<IEvalCaseResult> {
-    const query = { workspaceId: options.workspaceId, question: evalCase.question, category: evalCase.category };
+    const query: IChatQuery = { workspaceId: options.workspaceId, question: evalCase.question, category: evalCase.category };
     const providers = await this.workspaceProvidersService.forWorkspace(options.workspaceId);
-    const { analyzed, chunks, maxScore } = await this.retrievalService.find({ ...query, providers });
+    const { analyzed, chunks, maxScore } = await this.retrievalService.find({
+      workspaceId: query.workspaceId,
+      question: query.question,
+      categories: query.category === undefined ? [] : [query.category],
+      providers
+    });
     const retrieval = {
       id: evalCase.id,
       kind: evalCase.kind,

@@ -210,7 +210,7 @@ export class McpService {
     const { analyzed, chunks, maxScore, guardrail } = await this.retrievalService.retrieve({
       workspaceId: this.workspaceId,
       question: query,
-      category,
+      categories: category === undefined ? [] : [category],
       providers
     });
     const results = guardrail === undefined ? chunks.map(chunk => this.toPassage(chunk)) : [];

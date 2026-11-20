@@ -19,11 +19,11 @@ export interface IQueryAnalysisRequest {
   readonly question: string;
 
   /**
-   * Category the search will be restricted to
+   * Categories the search will be restricted to: the documents that have all of them
    *
-   * @var {string}
+   * @var {string[]}
    */
-  readonly category?: string;
+  readonly categories?: readonly string[];
 
   /**
    * Providers of the workspace, resolved once by the entry point

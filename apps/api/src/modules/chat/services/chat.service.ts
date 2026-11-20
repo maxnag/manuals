@@ -61,7 +61,12 @@ export class ChatService {
   async ask(query: IChatQuery): Promise<IChatResponse> {
     const startedAt = performance.now();
     const providers = await this.workspaceProvidersService.forWorkspace(query.workspaceId);
-    const { analyzed, chunks, maxScore, guardrail } = await this.retrievalService.retrieve({ ...query, providers });
+    const { analyzed, chunks, maxScore, guardrail } = await this.retrievalService.retrieve({
+      workspaceId: query.workspaceId,
+      question: query.question,
+      categories: query.category === undefined ? [] : [query.category],
+      providers
+    });
     const response =
       guardrail === undefined ? await this.generate(analyzed, chunks, providers.chat, query.category) : this.notFound(analyzed, guardrail);
 

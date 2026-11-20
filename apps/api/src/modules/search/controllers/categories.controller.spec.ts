@@ -34,17 +34,21 @@ describe('CategoriesController (unit)', () => {
     expect(controller).toBeDefined();
   });
 
-  it("lists the categories of the session's workspace", async () => {
-    const categories = [{ category: 'oven', documents: 1, languages: ['ru'] }];
+  it.each([
+    ['without selected categories', {}, []],
+    ['with one selected category, a single parameter', { selected: 'oven' }, ['oven']],
+    ['with several selected categories, a repeated parameter', { selected: ['kitchen', 'oven'] }, ['kitchen', 'oven']]
+  ])("lists the categories of the session's workspace %s", async (_case, query, selected) => {
+    const categories = [{ category: 'oven', documents: 1, languages: ['ru'], selected: false }];
     const listSpy = jest.spyOn(searchService, 'listCategories').mockResolvedValue(categories);
 
-    await expect(controller.gets(WORKSPACE_ID)).resolves.toBe(categories);
-    expect(listSpy).toHaveBeenCalledWith(WORKSPACE_ID);
+    await expect(controller.gets(query, WORKSPACE_ID)).resolves.toBe(categories);
+    expect(listSpy).toHaveBeenCalledWith(WORKSPACE_ID, selected);
   });
 
   it('propagates a database failure', async () => {
     jest.spyOn(searchService, 'listCategories').mockRejectedValue(new Error('connection refused'));
 
-    await expect(controller.gets(WORKSPACE_ID)).rejects.toThrow('connection refused');
+    await expect(controller.gets({}, WORKSPACE_ID)).rejects.toThrow('connection refused');
   });
 });

@@ -21,11 +21,11 @@ export interface ISearchRequest {
   readonly queries: readonly string[];
 
   /**
-   * Restricts the search to one category
+   * Restricts the search to the documents that have all of these categories, compared case-insensitively
    *
-   * @var {string}
+   * @var {string[]}
    */
-  readonly category?: string;
+  readonly categories?: readonly string[];
 
   /**
    * ISO 639-1 language of the question: among translations of one passage, the one in this language is kept
@@ -82,11 +82,12 @@ export interface IVectorSearchQuery {
   readonly vector: readonly number[];
 
   /**
-   * Restricts the search to one category
+   * Restricts the search to the documents that have all of these categories, compared case-insensitively; empty
+   * searches every document of the workspace
    *
-   * @var {string}
+   * @var {string[]}
    */
-  readonly category?: string;
+  readonly categories: readonly string[];
 
   /**
    * Nearest chunks to return

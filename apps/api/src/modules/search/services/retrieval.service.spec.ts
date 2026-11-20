@@ -82,7 +82,7 @@ describe('RetrievalService (unit)', () => {
     it('searches the workspace with the question and its translations, preferring the language of the question', async () => {
       const analyzeSpy = jest.spyOn(queryAnalyzerService, 'analyze');
       const searchSpy = jest.spyOn(searchService, 'search').mockResolvedValue({ chunks: [OVEN], maxScore: 0.7, candidateCount: 4 });
-      const request = { workspaceId: WORKSPACE_ID, question: 'Co oznacza E-5?', category: 'oven', providers: PROVIDERS };
+      const request = { workspaceId: WORKSPACE_ID, question: 'Co oznacza E-5?', categories: ['oven'], providers: PROVIDERS };
 
       await expect(service.retrieve(request)).resolves.toEqual({
         analyzed: analyzedOf(request.question),
@@ -93,7 +93,7 @@ describe('RetrievalService (unit)', () => {
       expect(searchSpy).toHaveBeenCalledWith({
         workspaceId: WORKSPACE_ID,
         queries: [request.question, `ru: ${request.question}`],
-        category: 'oven',
+        categories: ['oven'],
         preferredLanguage: 'pl',
         providers: PROVIDERS
       });

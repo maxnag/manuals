@@ -18,8 +18,8 @@ jest.mock('../client/request');
 const SETTINGS: IProviderSettingsResponse = { providers: [], server_fallback: true };
 
 const CATEGORIES: ICategory[] = [
-  { category: 'hob', documents: 1, languages: ['en'] },
-  { category: 'oven', documents: 2, languages: ['uk', 'en'] }
+  { category: 'hob', documents: 1, languages: ['en'], selected: false },
+  { category: 'oven', documents: 2, languages: ['uk', 'en'], selected: false }
 ];
 
 /**

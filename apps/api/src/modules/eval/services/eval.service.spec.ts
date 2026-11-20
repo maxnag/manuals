@@ -177,7 +177,7 @@ describe('EvalService (unit)', () => {
       expect(findSpy).toHaveBeenCalledWith({
         workspaceId: WORKSPACE_ID,
         question: 'What does E-5 mean?',
-        category: 'oven',
+        categories: ['oven'],
         providers: PROVIDERS
       });
     });

@@ -6,8 +6,8 @@ import type { ICategory } from '@manuals/shared';
 import { ChatForm } from './chat-form';
 
 const CATEGORIES: ICategory[] = [
-  { category: 'hob', documents: 1, languages: ['en'] },
-  { category: 'oven', documents: 2, languages: ['uk', 'en'] }
+  { category: 'hob', documents: 1, languages: ['en'], selected: false },
+  { category: 'oven', documents: 2, languages: ['uk', 'en'], selected: false }
 ];
 
 /**

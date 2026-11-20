@@ -64,7 +64,7 @@ export class RetrievalService {
     const { chunks, maxScore } = await this.searchService.search({
       workspaceId: request.workspaceId,
       queries: analyzed.queries,
-      category: request.category,
+      categories: request.categories,
       preferredLanguage: analyzed.language ?? undefined,
       providers: request.providers
     });

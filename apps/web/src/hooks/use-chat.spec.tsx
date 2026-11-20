@@ -14,7 +14,7 @@ import { useChat } from './use-chat';
 
 jest.mock('../client/request');
 
-const CATEGORIES: ICategory[] = [{ category: 'oven', documents: 2, languages: ['en'] }];
+const CATEGORIES: ICategory[] = [{ category: 'oven', documents: 2, languages: ['en'], selected: false }];
 
 const ANSWER: IChatResponse = {
   answer: 'Clean the filter [oven.pdf, p. 12]',

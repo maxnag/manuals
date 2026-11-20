@@ -169,9 +169,13 @@ describe('Workspace isolation over HTTP (e2e, rag_test)', () => {
     await request(server).get(`/api/documents/${document.id}`).set('Authorization', sessionB.auth).expect(404);
     await request(server).delete(`/api/documents/${document.id}`).set('Authorization', sessionB.auth).expect(404);
     expect((await request(server).get('/api/categories').set('Authorization', sessionA.auth).expect(200)).body).toEqual([
-      { category: 'oven', documents: 1, languages: [] }
+      { category: 'oven', documents: 1, languages: [], selected: false }
     ]);
     expect((await request(server).get('/api/categories').set('Authorization', sessionB.auth).expect(200)).body).toEqual([]);
+    expect((await request(server).get('/api/categories?selected=OVEN').set('Authorization', sessionA.auth).expect(200)).body).toEqual([
+      { category: 'oven', documents: 1, languages: [], selected: true }
+    ]);
+    expect((await request(server).get('/api/categories?selected=oven').set('Authorization', sessionB.auth).expect(200)).body).toEqual([]);
     await request(server).get(`/api/documents/${document.id}`).set('Authorization', sessionA.auth).expect(200);
   });
 

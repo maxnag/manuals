@@ -115,6 +115,20 @@ describe('ChatService (unit)', () => {
       }
     );
 
+    it.each([
+      ['the category of the question', 'oven', ['oven']],
+      ['every category without one', undefined, []]
+    ])('searches the workspace of the question with %s', async (_case, category, categories) => {
+      given([OVEN]);
+      jest.spyOn(fallbackChatService, 'generate').mockResolvedValue(answer('Духовка: E-5 — датчик [1].'));
+
+      const retrieveSpy = jest.spyOn(moduleFixture.get(RetrievalService), 'retrieve');
+
+      await service.ask({ workspaceId: WORKSPACE_ID, question: 'Духовка показывает Е-5', category });
+
+      expect(retrieveSpy.mock.calls[0]?.[0]).toMatchObject({ workspaceId: WORKSPACE_ID, question: 'Духовка показывает Е-5', categories });
+    });
+
     it('answers with rendered citations, the cited sources and the category', async () => {
       given([OVEN]);
       jest.spyOn(fallbackChatService, 'generate').mockResolvedValue(answer('Духовка: E-5 — датчик [1].'));

@@ -19,6 +19,12 @@ export const CHAT_QUESTION_MAX_LENGTH = 1000;
 export const CHAT_CATEGORY_MAX_LENGTH = 100;
 
 /**
+ * Most categories of one manual, and so of one filter: a manual must have every category of a filter, so a longer
+ * filter matches nothing. A few tags (a room, a kind of device, a brand) describe a manual; more is a list, not a filter
+ */
+export const DOCUMENT_CATEGORIES_MAX = 5;
+
+/**
  * Longest email accepted: the limit of RFC 5321 for a forward path
  */
 export const AUTH_EMAIL_MAX_LENGTH = 254;

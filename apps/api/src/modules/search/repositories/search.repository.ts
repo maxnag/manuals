@@ -9,6 +9,27 @@ import { ILanguageUsage } from '../interfaces/language-usage.interface';
 import { ICandidateChunk, IVectorSearchQuery } from '../interfaces/search.interface';
 
 /**
+ * Condition that the document `d` has every category of a text array parameter, compared case-insensitively, each
+ * category counted once; an empty array matches every document. The subquery is not correlated with `d`: it reads the
+ * links of the workspace once and the planner hashes its result
+ *
+ * @param {string} workspaceParameter Placeholder of the workspace id, e.g. "$2"
+ * @param {string} categoriesParameter Placeholder of the categories, e.g. "$4"
+ *
+ * @returns {string}
+ */
+const documentHasCategories = (workspaceParameter: string, categoriesParameter: string): string =>
+  `(cardinality(${categoriesParameter}::text[]) = 0 OR d.id IN (
+     SELECT dc.document_id
+     FROM document_categories dc
+     JOIN categories k ON k.id = dc.category_id
+     WHERE dc.workspace_id = ${workspaceParameter}
+       AND lower(k.name) IN (SELECT lower(s.name) FROM unnest(${categoriesParameter}::text[]) AS s (name))
+     GROUP BY dc.document_id
+     HAVING count(*) = (SELECT count(DISTINCT lower(s.name)) FROM unnest(${categoriesParameter}::text[]) AS s (name))
+   ))`;
+
+/**
  * Vector search repository
  */
 @Injectable()
@@ -19,22 +40,38 @@ export class SearchRepository {
   constructor(private readonly databaseService: DatabaseService) {}
 
   /**
-   * Categories of the ready documents of a workspace, alphabetically
+   * Categories of the documents of a workspace in any processing state, alphabetically, a category without documents
+   * never. With selected categories, a facet over the documents that have all of them: the selected categories
+   * themselves, marked, each counting those documents (0 when no document has all of them, so a selected category is
+   * missing only when it has no documents at all), and the other categories of those documents with their count
    *
    * @param {string} workspaceId
+   * @param {string[]} selected
    *
    * @returns {Promise<ICategory[]>}
    */
-  async findCategories(workspaceId: string): Promise<ICategory[]> {
+  async findCategories(workspaceId: string, selected: readonly string[]): Promise<ICategory[]> {
     const { rows } = await this.databaseService.query<ICategory>(
-      `SELECT d.category, count(DISTINCT d.id)::int AS documents,
-              array_remove(array_agg(DISTINCT l.language ORDER BY l.language), NULL) AS languages
-       FROM documents d
-       LEFT JOIN LATERAL unnest(d.languages) AS l (language) ON true
-       WHERE d.workspace_id = $1 AND d.status = $2
-       GROUP BY d.category
-       ORDER BY d.category`,
-      [workspaceId, DocumentStatusEnum.READY]
+      `WITH matching AS (
+         SELECT d.id, d.languages
+         FROM documents d
+         WHERE d.workspace_id = $1 AND ${documentHasCategories('$1', '$2')}
+       ),
+       wanted AS (
+         SELECT DISTINCT lower(s.name) AS name FROM unnest($2::text[]) AS s (name)
+       )
+       SELECT k.name AS category, count(DISTINCT m.id)::int AS documents,
+              array_remove(array_agg(DISTINCT l.language ORDER BY l.language), NULL) AS languages,
+              lower(k.name) IN (SELECT name FROM wanted) AS selected
+       FROM categories k
+       JOIN document_categories dc ON dc.category_id = k.id
+       LEFT JOIN matching m ON m.id = dc.document_id
+       LEFT JOIN LATERAL unnest(m.languages) AS l (language) ON true
+       WHERE k.workspace_id = $1
+       GROUP BY k.id, k.name
+       HAVING count(DISTINCT m.id) > 0 OR lower(k.name) IN (SELECT name FROM wanted)
+       ORDER BY k.name`,
+      [workspaceId, [...selected]]
     );
 
     return rows;
@@ -44,22 +81,22 @@ export class SearchRepository {
    * Languages of the ready chunks of a workspace with the number of chunks in each, the most frequent first
    *
    * @param {string} workspaceId
-   * @param {string} category Restricts the count to one category
+   * @param {string[]} categories Restricts the count to the documents that have all of them
    *
    * @returns {Promise<ILanguageUsage[]>}
    */
-  async findLanguages(workspaceId: string, category?: string): Promise<ILanguageUsage[]> {
+  async findLanguages(workspaceId: string, categories: readonly string[]): Promise<ILanguageUsage[]> {
     const { rows } = await this.databaseService.query<ILanguageUsage>(
       `SELECT c.language, count(*)::int AS chunks
        FROM chunks c
        JOIN documents d ON d.id = c.document_id
        WHERE d.workspace_id = $1
          AND d.status = $2
-         AND ($3::text IS NULL OR d.category = $3)
+         AND ${documentHasCategories('$1', '$3')}
          AND c.language IS NOT NULL
        GROUP BY c.language
        ORDER BY count(*) DESC, c.language`,
-      [workspaceId, DocumentStatusEnum.READY, category ?? null]
+      [workspaceId, DocumentStatusEnum.READY, [...categories]]
     );
 
     return rows;
@@ -104,12 +141,12 @@ export class SearchRepository {
            WHERE e.model_id = ${modelId}
              AND d.workspace_id = $2
              AND d.status = $3
-             AND ($4::text IS NULL OR d.category = $4)
+             AND ${documentHasCategories('$2', '$4')}
            ORDER BY e.embedding::vector(${dims}) <=> $1::vector(${dims})
            LIMIT $5
          )
          SELECT *, 1 - distance AS score FROM nearest ORDER BY distance`,
-        [toSql([...query.vector]), query.workspaceId, DocumentStatusEnum.READY, query.category ?? null, query.limit]
+        [toSql([...query.vector]), query.workspaceId, DocumentStatusEnum.READY, [...query.categories], query.limit]
       );
 
       return rows.map(({ distance: _distance, ...chunk }) => chunk);

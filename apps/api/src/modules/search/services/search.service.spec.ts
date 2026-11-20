@@ -92,7 +92,7 @@ describe('SearchService (unit)', () => {
         workspaceId: WORKSPACE_ID,
         providers,
         queries: ['ru question', ' ru question ', 'en question'],
-        category: 'microwave'
+        categories: ['microwave']
       });
 
       expect(embedSpy.mock.calls.map(([query]) => query)).toEqual(['ru question', 'en question']);
@@ -102,7 +102,7 @@ describe('SearchService (unit)', () => {
         modelId: 7,
         dims: 2,
         vector: [1, 0],
-        category: 'microwave',
+        categories: ['microwave'],
         limit: SEARCH_CANDIDATES_PER_QUERY
       });
     });

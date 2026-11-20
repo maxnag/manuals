@@ -49,7 +49,7 @@ export class QueryAnalyzerService {
   async analyze(request: IQueryAnalysisRequest): Promise<IAnalyzedQuery> {
     const question = request.question.trim();
     const documentLanguages = pickDocumentLanguages(
-      await this.searchRepository.findLanguages(request.workspaceId, request.category),
+      await this.searchRepository.findLanguages(request.workspaceId, request.categories ?? []),
       LANGUAGE_WORKSPACE_MIN_LEADER_SHARE
     );
     const ranking = this.languageDetectorService.rank(question);

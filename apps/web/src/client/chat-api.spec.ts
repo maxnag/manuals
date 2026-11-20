@@ -10,7 +10,7 @@ describe('chat-api (unit)', () => {
   });
 
   it('listCategories reads categories with a plain GET', async () => {
-    const categories = [{ category: 'oven', documents: 2, languages: ['en'] }];
+    const categories = [{ category: 'oven', documents: 2, languages: ['en'], selected: false }];
 
     jest.mocked(request).mockResolvedValue(categories);
 
