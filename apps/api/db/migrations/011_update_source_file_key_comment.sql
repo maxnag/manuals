@@ -1,0 +1,1 @@
+COMMENT ON CONSTRAINT documents_workspace_source_file_key ON documents IS 'File names of a workspace are unique. Ingesting a file path again from the CLI stores a new version under the same document id; an upload is identified by its content, and a new file under a taken name is stored as a new document named "manual (1).pdf", "manual (2).pdf"…';

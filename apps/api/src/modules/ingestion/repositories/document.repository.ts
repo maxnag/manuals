@@ -234,25 +234,40 @@ export class DocumentRepository {
   }
 
   /**
-   * Registers an upload: a new document, or a new version of the file of the same name, waiting for processing.
-   * The previous version stops being searched until the new one is ready
+   * File names of the workspace's documents that start with the prefix
+   *
+   * @param {string} workspaceId
+   * @param {string} prefix
+   *
+   * @returns {Promise<string[]>}
+   */
+  async findSourceFilesStartingWith(workspaceId: string, prefix: string): Promise<string[]> {
+    const { rows } = await this.databaseService.query<{ source_file: string }>(
+      'SELECT source_file FROM documents WHERE workspace_id = $1 AND starts_with(source_file, $2)',
+      [workspaceId, prefix]
+    );
+
+    return rows.map(row => row.source_file);
+  }
+
+  /**
+   * Registers an upload as a new document waiting for processing. A document of the same file name is never touched:
+   * an upload is identified by its content, so the name must be free
    *
    * @param {IPendingDocument} pending
    *
-   * @returns {Promise<IDocument>}
+   * @returns {Promise<IDocument | null>} Null when the workspace already has a document of the name
    */
-  async createPending(pending: IPendingDocument): Promise<IDocument> {
+  async createPending(pending: IPendingDocument): Promise<IDocument | null> {
     const { rows } = await this.databaseService.query<IDocumentRow>(
       `INSERT INTO documents (workspace_id, source_file, title, category, file_hash, status)
        VALUES ($1, $2, $3, $4, $5, $6)
-       ON CONFLICT (workspace_id, source_file) DO UPDATE
-       SET title = EXCLUDED.title, category = EXCLUDED.category, file_hash = EXCLUDED.file_hash, status = EXCLUDED.status,
-           error = NULL, updated_at = now()
+       ON CONFLICT (workspace_id, source_file) DO NOTHING
        RETURNING ${DOCUMENT_COLUMNS}`,
       [pending.workspaceId, pending.sourceFile, pending.title, pending.category, pending.fileHash, DocumentStatusEnum.PENDING]
     );
 
-    return toDocument(rows[0] as IDocumentRow);
+    return rows[0] === undefined ? null : toDocument(rows[0]);
   }
 
   /**

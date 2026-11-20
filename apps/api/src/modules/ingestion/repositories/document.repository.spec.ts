@@ -180,19 +180,37 @@ describe('DocumentRepository (unit)', () => {
     expect(querySpy).toHaveBeenCalledWith(expect.stringContaining('DISTINCT workspace_id'), [DocumentStatusEnum.PENDING]);
   });
 
-  it('creates a pending document, or turns an existing one of the same name into a pending new version', async () => {
+  it('creates a pending document and never touches an existing one of the same name', async () => {
     querySpy.mockResolvedValue(result([{ ...documentRow, status: DocumentStatusEnum.PENDING }]));
 
     await expect(
       repository.createPending({ workspaceId: WORKSPACE_ID, sourceFile: 'oven.pdf', title: null, category: 'oven', fileHash: 'h' })
     ).resolves.toEqual({ ...document, status: DocumentStatusEnum.PENDING });
-    expect(querySpy).toHaveBeenCalledWith(expect.stringContaining('ON CONFLICT (workspace_id, source_file) DO UPDATE'), [
+    expect(querySpy).toHaveBeenCalledWith(expect.stringContaining('ON CONFLICT (workspace_id, source_file) DO NOTHING'), [
       WORKSPACE_ID,
       'oven.pdf',
       null,
       'oven',
       'h',
       DocumentStatusEnum.PENDING
+    ]);
+  });
+
+  it('gives null for an upload whose name the workspace already has', async () => {
+    querySpy.mockResolvedValue(result([]));
+
+    await expect(
+      repository.createPending({ workspaceId: WORKSPACE_ID, sourceFile: 'oven.pdf', title: null, category: 'oven', fileHash: 'h' })
+    ).resolves.toBeNull();
+  });
+
+  it('lists the file names of the workspace that start with the prefix', async () => {
+    querySpy.mockResolvedValue(result([{ source_file: 'oven.pdf' }, { source_file: 'oven (1).pdf' }]));
+
+    await expect(repository.findSourceFilesStartingWith(WORKSPACE_ID, 'oven')).resolves.toEqual(['oven.pdf', 'oven (1).pdf']);
+    expect(querySpy).toHaveBeenCalledWith(expect.stringContaining('workspace_id = $1 AND starts_with(source_file, $2)'), [
+      WORKSPACE_ID,
+      'oven'
     ]);
   });
 

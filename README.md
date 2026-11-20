@@ -164,8 +164,14 @@ to **Chat** and ask in any language. The answer comes in the language of the que
 `[file, p. N]`, its sources and similarity scores; **Show context** reveals every fragment the model was given.
 Every account has its own private workspace. The same works over HTTP, see below.
 
+An upload is identified by its content, not its name: the same PDF uploaded again, under any name, returns the
+document you already have, and a different PDF under a name you already have becomes a new document,
+`manual (1).pdf`, never a replacement of the old one.
+
 To try the system without your own PDF, `pnpm ingest` indexes the sample manuals from
 [`fixtures/manuals`](fixtures/manuals) into a shared CLI workspace — the one the MCP server and `pnpm eval` use.
+The CLI works the other way: it keeps a directory in sync, so a file path is one document, and ingesting an edited
+file stores a new version of it, re-embedding only the chunks that changed.
 
 ## Ask a question over HTTP
 

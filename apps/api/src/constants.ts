@@ -80,6 +80,19 @@ export const FILE_STORAGE = 'FILE_STORAGE';
 export const DOCUMENT_PDF_SIGNATURE = '%PDF-';
 
 /**
+ * Highest copy number of an upload name: a document is its content, so another file under a taken name is stored
+ * as "manual (1).pdf", "manual (2).pdf"… A bound keeps the search for a free name finite; nobody keeps a thousand
+ * different files of one name
+ */
+export const DOCUMENT_FILE_NAME_MAX_NUMBER = 999;
+
+/**
+ * Attempts to store an upload under a free name: between finding the name free and inserting the row another upload
+ * may take it, and the next attempt looks again
+ */
+export const DOCUMENT_FILE_NAME_ATTEMPTS = 3;
+
+/**
  * Extension of a stored upload, with its dot as in INGEST_FORMAT_BY_EXTENSION: uploads are PDF only, checked by
  * DOCUMENT_PDF_SIGNATURE; another upload format passes its own extension to the storage key
  */
