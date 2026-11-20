@@ -1,6 +1,6 @@
 import { createMock } from '@golevelup/ts-jest';
 import { ArgumentsHost, HttpStatus, Logger } from '@nestjs/common';
-import { Response } from 'express';
+import type { Response } from 'express';
 
 import { APIErrorCodeEnum } from '@manuals/shared';
 

@@ -252,6 +252,13 @@ scans them with [Trivy](https://trivy.dev), pushes them to GitHub Container Regi
 The server builds nothing and keeps no source code: only [`deploy/`](deploy) files, the `.env` the workflow wrote, and
 the data.
 
+Dependencies are pinned to exact versions, and pnpm installs only versions published at least 7 days ago
+(`minimumReleaseAge` in [`pnpm-workspace.yaml`](pnpm-workspace.yaml)): most hijacked or broken releases are found and
+unpublished within days. A fix that cannot wait is listed in `minimumReleaseAgeExclude` by exact version. Dependabot
+opens one grouped pull request a week per ecosystem (npm, GitHub Actions, Compose images) with the same 7-day cooldown;
+major versions are left out, each one is a planned migration. CI fails on a known HIGH or CRITICAL advisory in a
+production dependency (`pnpm audit --prod`).
+
 ```
 Internet ─443/80─▶ Caddy (HTTPS, Let's Encrypt) ─▶ web (Next.js) ─▶ api (NestJS + ingestion worker) ─▶ PostgreSQL, Redis
 ```
