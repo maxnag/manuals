@@ -164,7 +164,7 @@ describe('DocumentsService (unit)', () => {
         workspaceId: WORKSPACE_ID,
         sourceFile: 'oven.pdf',
         title: 'Oven',
-        category: 'oven',
+        categories: ['oven'],
         fileHash: FILE_HASH_OF_PDF
       });
     });

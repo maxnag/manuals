@@ -296,7 +296,7 @@ export class IngestionService {
       workspaceId,
       sourceFile,
       title: document.title,
-      category: document.category,
+      categories: [document.category],
       languages: this.languagesOf(drafts),
       fileHash,
       pageCount: document.pageCount,

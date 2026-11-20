@@ -44,7 +44,7 @@ describe('SearchRepository (e2e, rag_test)', () => {
       workspaceId: DEFAULT_WORKSPACE_ID,
       sourceFile: 'oven.md',
       title: 'Oven',
-      category: 'oven',
+      categories: ['oven'],
       languages: ['en'],
       fileHash: 'oven-hash',
       pageCount: 2,
@@ -116,7 +116,7 @@ describe('SearchRepository (e2e, rag_test)', () => {
     it('lists the categories of ready documents of the workspace with their count and languages', async () => {
       await store({ languages: ['uk', 'en'] });
       await store({ sourceFile: 'oven-2.md', fileHash: 'oven-2', languages: ['de'] });
-      await store({ workspaceId: OTHER_WORKSPACE_ID, sourceFile: 'secret.md', category: 'secret', fileHash: 'secret' });
+      await store({ workspaceId: OTHER_WORKSPACE_ID, sourceFile: 'secret.md', categories: ['secret'], fileHash: 'secret' });
 
       await expect(searchRepository.findCategories(DEFAULT_WORKSPACE_ID)).resolves.toEqual([
         { category: 'oven', documents: 2, languages: ['de', 'en', 'uk'] }
@@ -136,7 +136,7 @@ describe('SearchRepository (e2e, rag_test)', () => {
 
     it('counts only the workspace and, when given, the category', async () => {
       await store({ chunks: [chunk(0, [1, 0, 0], { language: 'uk' })] });
-      await store({ sourceFile: 'washer.md', category: 'washing', fileHash: 'washer', chunks: [chunk(0, [1, 0, 0])] });
+      await store({ sourceFile: 'washer.md', categories: ['washing'], fileHash: 'washer', chunks: [chunk(0, [1, 0, 0])] });
       await store({
         workspaceId: OTHER_WORKSPACE_ID,
         sourceFile: 'secret.md',
@@ -205,7 +205,7 @@ describe('SearchRepository (e2e, rag_test)', () => {
 
     it('filters by category when one is given', async () => {
       await store({ chunks: [chunk(0, [0, 1, 0])] });
-      await store({ sourceFile: 'washer.md', category: 'washing', fileHash: 'washer', chunks: [chunk(0, [1, 0, 0])] });
+      await store({ sourceFile: 'washer.md', categories: ['washing'], fileHash: 'washer', chunks: [chunk(0, [1, 0, 0])] });
 
       const chunks = await searchRepository.findNearest(query({ category: 'oven' }));
 

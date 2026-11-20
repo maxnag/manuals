@@ -106,7 +106,7 @@ export class DocumentsService {
       workspaceId,
       sourceFile: uploadFileName(file.originalname),
       title: upload.title ?? null,
-      category: upload.category,
+      categories: [upload.category],
       fileHash
     });
 

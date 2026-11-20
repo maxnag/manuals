@@ -182,7 +182,7 @@ describe('IngestionService (unit)', () => {
       await storeOven();
 
       await expect(ingest({ category: 'kitchen' })).resolves.toMatchObject({ outcome: IngestOutcomeEnum.INGESTED, embedded: OVEN_CHUNKS });
-      expect(lastReplacement().category).toBe('kitchen');
+      expect(lastReplacement().categories).toEqual(['kitchen']);
     });
 
     it('re-embeds everything with force, ignoring the stored state and the cache', async () => {
@@ -208,7 +208,7 @@ describe('IngestionService (unit)', () => {
         workspaceId: WORKSPACE_ID,
         sourceFile: 'oven-fictio-ko60.md',
         title: 'Духовой шкаф Fictio KO-60',
-        category: 'oven',
+        categories: ['oven'],
         languages: ['ru'],
         fileHash: sha256(readFileSync(OVEN)),
         pageCount: null,
@@ -247,7 +247,7 @@ describe('IngestionService (unit)', () => {
     it('lets the request override the category of the frontmatter', async () => {
       await ingest({ category: 'stove', title: 'Kitchen stove' });
 
-      expect(lastReplacement()).toMatchObject({ category: 'stove', title: 'Kitchen stove' });
+      expect(lastReplacement()).toMatchObject({ categories: ['stove'], title: 'Kitchen stove' });
     });
   });
 

@@ -40,6 +40,25 @@ interface IDocumentRow extends Omit<IDocument, 'created_at' | 'updated_at'> {
 }
 
 /**
+ * A category of the workspace as the workspace stores it
+ */
+interface IStoredCategory {
+  /**
+   * Category id
+   *
+   * @var {string}
+   */
+  readonly id: string;
+
+  /**
+   * Name in the spelling the workspace used first
+   *
+   * @var {string}
+   */
+  readonly name: string;
+}
+
+/**
  * Document of the API from its row
  *
  * @param {IDocumentRow} row
@@ -173,7 +192,7 @@ export class DocumentRepository {
 
   /**
    * Stores a new version of the document — the row of the same file name is updated, so its id stays the same —
-   * and replaces its chunks and embeddings, in one transaction. Embeddings of other models are kept for the chunks whose content hash did not change: the hash covers the whole
+   * and replaces its categories, chunks and embeddings, in one transaction. Embeddings of other models are kept for the chunks whose content hash did not change: the hash covers the whole
    * embedding input, so such a vector is still valid, and indexing with one model never wipes another one
    *
    * @param {IDocumentReplacement} replacement
@@ -191,6 +210,7 @@ export class DocumentRepository {
         [replacement.workspaceId, replacement.sourceFile, replacement.modelId]
       );
 
+      const categories = await this.upsertCategories(client, replacement.workspaceId, replacement.categories);
       const { rows } = await client.query<{ id: string }>(
         `INSERT INTO documents (workspace_id, source_file, title, category, languages, file_hash, page_count, status)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
@@ -202,7 +222,7 @@ export class DocumentRepository {
           replacement.workspaceId,
           replacement.sourceFile,
           replacement.title,
-          replacement.category,
+          categories[0]?.name,
           [...replacement.languages],
           replacement.fileHash,
           replacement.pageCount,
@@ -211,6 +231,7 @@ export class DocumentRepository {
       );
       const documentId = rows[0]?.id as string;
 
+      await this.linkCategories(client, replacement.workspaceId, documentId, categories);
       await client.query('DELETE FROM chunks WHERE document_id = $1', [documentId]);
 
       const chunkIds = await this.insertChunks(client, documentId, replacement.chunks);
@@ -251,23 +272,34 @@ export class DocumentRepository {
   }
 
   /**
-   * Registers an upload as a new document waiting for processing. A document of the same file name is never touched:
-   * an upload is identified by its content, so the name must be free
+   * Registers an upload as a new document waiting for processing, with its categories, in one transaction. A document
+   * of the same file name is never touched: an upload is identified by its content, so the name must be free. A new
+   * category stays even when the name is taken: a category without documents is never listed
    *
    * @param {IPendingDocument} pending
    *
    * @returns {Promise<IDocument | null>} Null when the workspace already has a document of the name
    */
   async createPending(pending: IPendingDocument): Promise<IDocument | null> {
-    const { rows } = await this.databaseService.query<IDocumentRow>(
-      `INSERT INTO documents (workspace_id, source_file, title, category, file_hash, status)
-       VALUES ($1, $2, $3, $4, $5, $6)
-       ON CONFLICT (workspace_id, source_file) DO NOTHING
-       RETURNING ${DOCUMENT_COLUMNS}`,
-      [pending.workspaceId, pending.sourceFile, pending.title, pending.category, pending.fileHash, DocumentStatusEnum.PENDING]
-    );
+    return this.databaseService.transaction(async client => {
+      const categories = await this.upsertCategories(client, pending.workspaceId, pending.categories);
+      const { rows } = await client.query<IDocumentRow>(
+        `INSERT INTO documents (workspace_id, source_file, title, category, file_hash, status)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (workspace_id, source_file) DO NOTHING
+         RETURNING ${DOCUMENT_COLUMNS}`,
+        [pending.workspaceId, pending.sourceFile, pending.title, categories[0]?.name, pending.fileHash, DocumentStatusEnum.PENDING]
+      );
+      const row = rows[0];
 
-    return rows[0] === undefined ? null : toDocument(rows[0]);
+      if (row === undefined) {
+        return null;
+      }
+
+      await this.linkCategories(client, pending.workspaceId, row.id, categories);
+
+      return toDocument(row);
+    });
   }
 
   /**
@@ -368,6 +400,63 @@ export class DocumentRepository {
     await this.databaseService.query(
       'UPDATE documents SET status = $3, error = $4, updated_at = now() WHERE workspace_id = $1 AND id = $2',
       [workspaceId, documentId, status, error]
+    );
+  }
+
+  /**
+   * Creates the categories the workspace does not have yet and gives every given one under the spelling the workspace
+   * stores, in the order given, each once: names are compared case-insensitively, so "tv" and "TV" are one category.
+   * Two uploads creating the same category at once cannot make two of it: the unique index of the workspace and the
+   * lower-cased name settles the race
+   *
+   * @param {PoolClient} client
+   * @param {string} workspaceId
+   * @param {string[]} names
+   *
+   * @returns {Promise<IStoredCategory[]>}
+   */
+  private async upsertCategories(client: PoolClient, workspaceId: string, names: readonly string[]): Promise<IStoredCategory[]> {
+    await client.query(
+      `INSERT INTO categories (workspace_id, name)
+       SELECT $1, name FROM unnest($2::text[]) WITH ORDINALITY AS t (name, position) ORDER BY position
+       ON CONFLICT (workspace_id, lower(name)) DO NOTHING`,
+      [workspaceId, [...names]]
+    );
+
+    const { rows } = await client.query<IStoredCategory>(
+      `SELECT c.id::text AS id, c.name
+       FROM categories c
+       JOIN unnest($2::text[]) WITH ORDINALITY AS t (name, position) ON lower(t.name) = lower(c.name)
+       WHERE c.workspace_id = $1
+       GROUP BY c.id, c.name
+       ORDER BY min(t.position)`,
+      [workspaceId, [...names]]
+    );
+
+    return rows;
+  }
+
+  /**
+   * Makes the categories the only ones of the document
+   *
+   * @param {PoolClient} client
+   * @param {string} workspaceId
+   * @param {string} documentId
+   * @param {IStoredCategory[]} categories
+   *
+   * @returns {Promise<void>}
+   */
+  private async linkCategories(
+    client: PoolClient,
+    workspaceId: string,
+    documentId: string,
+    categories: readonly IStoredCategory[]
+  ): Promise<void> {
+    await client.query('DELETE FROM document_categories WHERE workspace_id = $1 AND document_id = $2', [workspaceId, documentId]);
+    await client.query(
+      `INSERT INTO document_categories (document_id, category_id, workspace_id)
+       SELECT $2, category_id, $1 FROM unnest($3::bigint[]) AS t (category_id)`,
+      [workspaceId, documentId, categories.map(category => category.id)]
     );
   }
 

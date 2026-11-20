@@ -180,30 +180,6 @@ describe('DocumentRepository (unit)', () => {
     expect(querySpy).toHaveBeenCalledWith(expect.stringContaining('DISTINCT workspace_id'), [DocumentStatusEnum.PENDING]);
   });
 
-  it('creates a pending document and never touches an existing one of the same name', async () => {
-    querySpy.mockResolvedValue(result([{ ...documentRow, status: DocumentStatusEnum.PENDING }]));
-
-    await expect(
-      repository.createPending({ workspaceId: WORKSPACE_ID, sourceFile: 'oven.pdf', title: null, category: 'oven', fileHash: 'h' })
-    ).resolves.toEqual({ ...document, status: DocumentStatusEnum.PENDING });
-    expect(querySpy).toHaveBeenCalledWith(expect.stringContaining('ON CONFLICT (workspace_id, source_file) DO NOTHING'), [
-      WORKSPACE_ID,
-      'oven.pdf',
-      null,
-      'oven',
-      'h',
-      DocumentStatusEnum.PENDING
-    ]);
-  });
-
-  it('gives null for an upload whose name the workspace already has', async () => {
-    querySpy.mockResolvedValue(result([]));
-
-    await expect(
-      repository.createPending({ workspaceId: WORKSPACE_ID, sourceFile: 'oven.pdf', title: null, category: 'oven', fileHash: 'h' })
-    ).resolves.toBeNull();
-  });
-
   it('lists the file names of the workspace that start with the prefix', async () => {
     querySpy.mockResolvedValue(result([{ source_file: 'oven.pdf' }, { source_file: 'oven (1).pdf' }]));
 
@@ -238,102 +214,176 @@ describe('DocumentRepository (unit)', () => {
     ]);
   });
 
-  describe('replace', () => {
+  describe('in a transaction', () => {
     let client: PoolClient;
     let clientQuerySpy: QuerySpyType;
+    let documentRows: unknown[];
 
-    const replacement: IDocumentReplacement = {
-      workspaceId: WORKSPACE_ID,
-      sourceFile: 'oven.pdf',
-      title: 'Fictio KO60',
-      category: 'oven',
-      languages: ['en', 'uk'],
-      fileHash: 'h',
-      pageCount: 12,
-      modelId: 3,
-      chunks: [storedChunk(0), storedChunk(1)]
-    };
+    /**
+     * The first call whose SQL contains the fragment
+     */
+    const callOf = (fragment: string): [string, unknown[]?] | undefined =>
+      clientQuerySpy.mock.calls.find(([sql]) => sql.includes(fragment));
 
     beforeEach(() => {
       client = createMock<PoolClient>();
-      clientQuerySpy = (jest.spyOn(client, 'query') as unknown as QuerySpyType)
-        .mockResolvedValueOnce(result([{ content_hash: 'hash-0', model_id: 9, embedding: '[0,0,1]' }]))
-        .mockResolvedValueOnce(result([{ id: DOCUMENT_ID }]))
-        .mockResolvedValueOnce(result([]))
-        .mockResolvedValueOnce(
-          result([
-            { id: '11', chunk_index: 1 },
-            { id: '10', chunk_index: 0 }
-          ])
-        )
-        .mockResolvedValue(result([]));
+      documentRows = [{ id: DOCUMENT_ID }];
+      clientQuerySpy = (jest.spyOn(client, 'query') as unknown as QuerySpyType).mockImplementation((sql: string) => {
+        if (sql.includes('e.model_id <> $3')) {
+          return Promise.resolve(result([{ content_hash: 'hash-0', model_id: 9, embedding: '[0,0,1]' }]));
+        }
+
+        if (sql.includes('FROM categories c')) {
+          return Promise.resolve(
+            result([
+              { id: '7', name: 'TV' },
+              { id: '8', name: 'kitchen' }
+            ])
+          );
+        }
+
+        if (sql.includes('INSERT INTO documents')) {
+          return Promise.resolve(result(documentRows));
+        }
+
+        if (sql.includes('INSERT INTO chunks')) {
+          return Promise.resolve(
+            result([
+              { id: '11', chunk_index: 1 },
+              { id: '10', chunk_index: 0 }
+            ])
+          );
+        }
+
+        return Promise.resolve(result([]));
+      });
       jest.spyOn(databaseService, 'transaction').mockImplementation(work => work(client));
     });
 
-    it('stores the new version in one transaction and returns the id of the document', async () => {
-      await expect(repository.replace(replacement)).resolves.toBe(DOCUMENT_ID);
-      expect(clientQuerySpy).toHaveBeenCalledTimes(6);
+    describe('createPending', () => {
+      const pending = { workspaceId: WORKSPACE_ID, sourceFile: 'oven.pdf', title: null, categories: ['tv', 'kitchen'], fileHash: 'h' };
+
+      beforeEach(() => {
+        documentRows = [{ ...documentRow, status: DocumentStatusEnum.PENDING }];
+      });
+
+      it('creates a pending document under the first category as the workspace spells it, never touching one of the same name', async () => {
+        await expect(repository.createPending(pending)).resolves.toEqual({ ...document, status: DocumentStatusEnum.PENDING });
+        expect(callOf('INSERT INTO documents')).toEqual([
+          expect.stringContaining('ON CONFLICT (workspace_id, source_file) DO NOTHING'),
+          [WORKSPACE_ID, 'oven.pdf', null, 'TV', 'h', DocumentStatusEnum.PENDING]
+        ]);
+      });
+
+      it('creates the missing categories of the workspace and links the document to all of them', async () => {
+        await repository.createPending(pending);
+
+        expect(callOf('INSERT INTO categories')).toEqual([
+          expect.stringContaining('ON CONFLICT (workspace_id, lower(name)) DO NOTHING'),
+          [WORKSPACE_ID, ['tv', 'kitchen']]
+        ]);
+        expect(callOf('FROM categories c')).toEqual([
+          expect.stringContaining('lower(t.name) = lower(c.name)'),
+          [WORKSPACE_ID, ['tv', 'kitchen']]
+        ]);
+        expect(callOf('DELETE FROM document_categories')?.[1]).toEqual([WORKSPACE_ID, DOCUMENT_ID]);
+        expect(callOf('INSERT INTO document_categories')?.[1]).toEqual([WORKSPACE_ID, DOCUMENT_ID, ['7', '8']]);
+      });
+
+      it('gives null and links nothing when the workspace already has a document of the name', async () => {
+        documentRows = [];
+
+        await expect(repository.createPending(pending)).resolves.toBeNull();
+        expect(callOf('document_categories')).toBeUndefined();
+      });
     });
 
-    it('first keeps the vectors of the other models of the same file of the workspace', async () => {
-      await repository.replace(replacement);
+    describe('replace', () => {
+      const replacement: IDocumentReplacement = {
+        workspaceId: WORKSPACE_ID,
+        sourceFile: 'oven.pdf',
+        title: 'Fictio KO60',
+        categories: ['tv', 'kitchen'],
+        languages: ['en', 'uk'],
+        fileHash: 'h',
+        pageCount: 12,
+        modelId: 3,
+        chunks: [storedChunk(0), storedChunk(1)]
+      };
 
-      expect(clientQuerySpy.mock.calls[0]).toEqual([expect.stringContaining('e.model_id <> $3'), [WORKSPACE_ID, 'oven.pdf', 3]]);
-    });
+      it('stores the new version in one transaction and returns the id of the document', async () => {
+        await expect(repository.replace(replacement)).resolves.toBe(DOCUMENT_ID);
+        expect(clientQuerySpy).toHaveBeenCalledTimes(10);
+      });
 
-    it('upserts the document as ready with its languages and clears an old error', async () => {
-      await repository.replace(replacement);
+      it('first keeps the vectors of the other models of the same file of the workspace', async () => {
+        await repository.replace(replacement);
 
-      expect(String(clientQuerySpy.mock.calls[1]?.[0])).toContain('error = NULL');
-      expect(clientQuerySpy.mock.calls[1]?.[1]).toEqual([
-        WORKSPACE_ID,
-        'oven.pdf',
-        'Fictio KO60',
-        'oven',
-        ['en', 'uk'],
-        'h',
-        12,
-        DocumentStatusEnum.READY
-      ]);
-    });
+        expect(clientQuerySpy.mock.calls[0]).toEqual([expect.stringContaining('e.model_id <> $3'), [WORKSPACE_ID, 'oven.pdf', 3]]);
+      });
 
-    it('replaces the chunks: deletes the old ones, inserts the new ones column by column', async () => {
-      await repository.replace(replacement);
+      it('upserts the document as ready with its languages, under its first category as the workspace spells it, and clears an old error', async () => {
+        await repository.replace(replacement);
 
-      expect(clientQuerySpy.mock.calls[2]).toEqual(['DELETE FROM chunks WHERE document_id = $1', [DOCUMENT_ID]]);
-      expect(clientQuerySpy.mock.calls[3]?.[1]).toEqual([
-        DOCUMENT_ID,
-        [0, 1],
-        ['Chunk 0', 'Chunk 1'],
-        ['en', 'en'],
-        [1, 2],
-        [1, 2],
-        ['1. Safety', '1. Safety'],
-        [ChunkTypeEnum.TEXT, ChunkTypeEnum.TEXT],
-        [2, 2],
-        ['hash-0', 'hash-1']
-      ]);
-    });
+        expect(String(callOf('INSERT INTO documents')?.[0])).toContain('error = NULL');
+        expect(callOf('INSERT INTO documents')?.[1]).toEqual([
+          WORKSPACE_ID,
+          'oven.pdf',
+          'Fictio KO60',
+          'TV',
+          ['en', 'uk'],
+          'h',
+          12,
+          DocumentStatusEnum.READY
+        ]);
+      });
 
-    it('stores the vector of each chunk under the id the database gave it, whatever the order of the returned rows', async () => {
-      await repository.replace(replacement);
+      it('makes the given categories the only ones of the document', async () => {
+        await repository.replace(replacement);
 
-      expect(clientQuerySpy.mock.calls[4]?.[1]).toEqual([['10', '11'], 3, ['[0,1,0]', '[1,1,0]']]);
-    });
+        expect(callOf('INSERT INTO categories')?.[1]).toEqual([WORKSPACE_ID, ['tv', 'kitchen']]);
+        expect(callOf('DELETE FROM document_categories')).toEqual([
+          'DELETE FROM document_categories WHERE workspace_id = $1 AND document_id = $2',
+          [WORKSPACE_ID, DOCUMENT_ID]
+        ]);
+        expect(callOf('INSERT INTO document_categories')?.[1]).toEqual([WORKSPACE_ID, DOCUMENT_ID, ['7', '8']]);
+      });
 
-    it('puts the kept vectors of other models back on the chunks whose content did not change', async () => {
-      await repository.replace(replacement);
+      it('replaces the chunks: deletes the old ones, inserts the new ones column by column', async () => {
+        await repository.replace(replacement);
 
-      expect(clientQuerySpy.mock.calls[5]).toEqual([
-        expect.stringContaining('c.content_hash = k.content_hash'),
-        [DOCUMENT_ID, ['hash-0'], [9], ['[0,0,1]']]
-      ]);
-    });
+        expect(callOf('DELETE FROM chunks')).toEqual(['DELETE FROM chunks WHERE document_id = $1', [DOCUMENT_ID]]);
+        expect(callOf('INSERT INTO chunks')?.[1]).toEqual([
+          DOCUMENT_ID,
+          [0, 1],
+          ['Chunk 0', 'Chunk 1'],
+          ['en', 'en'],
+          [1, 2],
+          [1, 2],
+          ['1. Safety', '1. Safety'],
+          [ChunkTypeEnum.TEXT, ChunkTypeEnum.TEXT],
+          [2, 2],
+          ['hash-0', 'hash-1']
+        ]);
+      });
 
-    it('lets a failed insert through, for the transaction to keep the previous version', async () => {
-      clientQuerySpy.mockReset().mockResolvedValueOnce(result([])).mockRejectedValueOnce(new Error('check constraint'));
+      it('stores the vector of each chunk under the id the database gave it, whatever the order of the returned rows', async () => {
+        await repository.replace(replacement);
 
-      await expect(repository.replace(replacement)).rejects.toThrow('check constraint');
+        expect(callOf('FROM unnest($1::bigint[], $3::text[])')?.[1]).toEqual([['10', '11'], 3, ['[0,1,0]', '[1,1,0]']]);
+      });
+
+      it('puts the kept vectors of other models back on the chunks whose content did not change', async () => {
+        await repository.replace(replacement);
+
+        expect(callOf('c.content_hash = k.content_hash')?.[1]).toEqual([DOCUMENT_ID, ['hash-0'], [9], ['[0,0,1]']]);
+      });
+
+      it('lets a failed insert through, for the transaction to keep the previous version', async () => {
+        clientQuerySpy.mockReset().mockResolvedValueOnce(result([])).mockRejectedValueOnce(new Error('check constraint'));
+
+        await expect(repository.replace(replacement)).rejects.toThrow('check constraint');
+      });
     });
   });
 });

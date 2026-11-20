@@ -47,11 +47,12 @@ export interface IDocumentReplacement {
   readonly title: string;
 
   /**
-   * Category of the manual
+   * Categories of the manual, the first one first; compared case-insensitively, and a category the workspace has is
+   * stored under its own spelling
    *
-   * @var {string}
+   * @var {string[]}
    */
-  readonly category: string;
+  readonly categories: readonly string[];
 
   /**
    * ISO 639-1 languages of the chunks
@@ -193,11 +194,12 @@ export interface IPendingDocument {
   readonly title: string | null;
 
   /**
-   * Category given with the upload
+   * Categories given with the upload, the first one first; compared case-insensitively, and a category the workspace
+   * has is stored under its own spelling
    *
-   * @var {string}
+   * @var {string[]}
    */
-  readonly category: string;
+  readonly categories: readonly string[];
 
   /**
    * sha256 of the file
