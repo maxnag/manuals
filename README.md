@@ -254,7 +254,10 @@ running API reports it in `GET /api/health` (`version`), in Swagger and to MCP c
 not on every commit: a per-commit bump would change the same lines in every commit and conflict on every merge or rebase.
 GitHub Actions runs the checks, builds the images of the API and the web app (one [`Dockerfile`](Dockerfile), two targets),
 scans them with [Trivy](https://trivy.dev), pushes them to GitHub Container Registry tagged with the version, writes the server's `.env` from the GitHub environment
-`production` and over SSH makes the server pull the images and restart. Every push to a branch runs the checks only.
+`production` and over SSH makes the server pull the images and restart. The checks alone run once per commit of a pull
+request (a draft waits until it is ready for review; a new commit cancels the run of the previous one). A pushed branch
+without a pull request and a push to `main` run nothing: the pull request has checked the merge, and the release tag
+checks again before it ships.
 The server builds nothing and keeps no source code: only [`deploy/`](deploy) files, the `.env` the workflow wrote, and
 the data.
 
