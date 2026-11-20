@@ -246,8 +246,8 @@ The repository has one version: the root `package.json` and every workspace pack
 hook and the CI check it), the deploy tag is `v` + that version (the deploy workflow refuses a tag that differs), and the
 running API reports it in `GET /api/health` (`version`), in Swagger and to MCP clients. The version is raised on release,
 not on every commit: a per-commit bump would change the same lines in every commit and conflict on every merge or rebase.
-GitHub Actions runs the checks, builds the images of the API and the web app (one [`Dockerfile`](Dockerfile), two targets), pushes
-them to GitHub Container Registry tagged with the version, writes the server's `.env` from the GitHub environment
+GitHub Actions runs the checks, builds the images of the API and the web app (one [`Dockerfile`](Dockerfile), two targets),
+scans them with [Trivy](https://trivy.dev), pushes them to GitHub Container Registry tagged with the version, writes the server's `.env` from the GitHub environment
 `production` and over SSH makes the server pull the images and restart. Every push to a branch runs the checks only.
 The server builds nothing and keeps no source code: only [`deploy/`](deploy) files, the `.env` the workflow wrote, and
 the data.
@@ -256,6 +256,10 @@ the data.
 Internet ─443/80─▶ Caddy (HTTPS, Let's Encrypt) ─▶ web (Next.js) ─▶ api (NestJS + ingestion worker) ─▶ PostgreSQL, Redis
 ```
 
+- A HIGH or CRITICAL vulnerability that already has a fix, or a secret left in an image, stops the release before
+  anything is pushed; the running version stays. Check locally the same way:
+  `trivy image --ignore-unfixed --severity HIGH,CRITICAL manuals-api:local`. The runtime images carry no npm, npx,
+  corepack or yarn: nothing runs them there, and the dependencies bundled in npm were most of the fixable vulnerabilities.
 - Only Caddy publishes ports (22, 80, 443 are open). Docker writes its own iptables rules, so a published port of the
   database would be reachable from the internet even with ufw denying it; the API is internal too, the browser talks
   to the web app only.
