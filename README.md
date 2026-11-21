@@ -54,6 +54,8 @@ Question ─► detect its language ─► translate into the languages of the d
 | Categories are flat tags (many-to-many); several chosen ones narrow the search (AND) | A tree breaks on a manual that belongs to two branches; a filter that widens with every choice rarely helps |
 | The categories of the user filter, they never go into an embedding; the kind of product does, named once per manual by an LLM | A tag shared by many manuals ("kitchen") pulls their vectors together and blurs them, and users tag carelessly; a manual titled by a model code ("EOE8P39WV") still needs "oven" next to it |
 | Fragments go to the model as tagged data, never as instructions | A manual (an uploaded PDF) can contain a prompt injection |
+| An answer that cites no fragment is flagged `hallucination_suspected`; a clarifying question cites each option it offers | The citation is how a user checks an answer, and an injected "do not cite sources" is the usual first step of a poisoned answer: a check in code, unlike the prompt, does not depend on the model obeying |
+| Images are removed from an answer; an image, or a link no fragment contains, flags it `hallucination_suspected` | A manual can ask for an image whose address carries the question away; in the eval the model obeyed and filled the address with the question, whatever the prompt said |
 | The browser talks to a Next.js backend-for-frontend | The session token stays in an httpOnly cookie, out of reach of page scripts |
 
 ## Quality

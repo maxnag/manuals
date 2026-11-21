@@ -113,8 +113,8 @@ export const findRelevantRank = (chunks: readonly IRankedChunk[], relevant: read
 
 /**
  * Behavior of an answer. A heuristic, not a judge. A clarifying question is recognized by a question mark outside
- * the citations, or by the absence of citations: the prompt requires a citation after every statement, so a reply
- * without any states nothing — and a polite request ("Уточните, о каком приборе идёт речь") often has no question mark.
+ * the citations — the prompt tells the model to end it with one and to cite each option it lists — or by the absence
+ * of citations, which the chat flags as a suspected hallucination yet still is no statement about any appliance.
  * Citations of several kinds of product (manuals without a named kind count apart) mean an answer about each of them
  *
  * @param {IChatResponse} response
