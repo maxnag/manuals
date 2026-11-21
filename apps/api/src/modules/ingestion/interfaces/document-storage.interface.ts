@@ -47,7 +47,14 @@ export interface IDocumentReplacement {
   readonly title: string;
 
   /**
-   * Categories of the manual, the first one first; compared case-insensitively, and a category the workspace has is
+   * Kind of product the manual is for, the one its chunks were embedded with; null when it was not named
+   *
+   * @var {string | null}
+   */
+  readonly appliance: string | null;
+
+  /**
+   * Categories of the manual in the order given; compared case-insensitively, and a category the workspace has is
    * stored under its own spelling
    *
    * @var {string[]}
@@ -135,6 +142,13 @@ export interface IDocumentState {
    * @var {string[]}
    */
   readonly content_hashes: readonly string[];
+
+  /**
+   * Kind of product named when the stored file was indexed; null when it was not named
+   *
+   * @var {string | null}
+   */
+  readonly appliance: string | null;
 }
 
 /**
@@ -194,8 +208,8 @@ export interface IPendingDocument {
   readonly title: string | null;
 
   /**
-   * Categories given with the upload, the first one first; compared case-insensitively, and a category the workspace
-   * has is stored under its own spelling
+   * Categories given with the upload in their order; compared case-insensitively,
+   * and a category the workspace has is stored under its own spelling
    *
    * @var {string[]}
    */

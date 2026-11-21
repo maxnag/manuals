@@ -26,11 +26,19 @@ export interface IDocument {
   readonly title: string | null;
 
   /**
-   * Free-form category, e.g. "oven"
+   * Categories of the manual, e.g. ["oven", "kitchen"], in the order the user gave them; they only filter questions
    *
-   * @var {string}
+   * @var {string[]}
    */
-  readonly category: string;
+  readonly categories: readonly string[];
+
+  /**
+   * Kind of product the manual is for, e.g. "oven", recognized when the manual is processed; null until then,
+   * or when the text does not tell
+   *
+   * @var {string | null}
+   */
+  readonly appliance: string | null;
 
   /**
    * ISO 639-1 languages found in the manual; empty until processed
@@ -87,11 +95,12 @@ export interface IDocument {
  */
 export interface IDocumentUpload {
   /**
-   * Free-form category, e.g. "oven"; questions can be restricted to it
+   * Categories, e.g. ["oven", "kitchen"], 1 to DOCUMENT_CATEGORIES_MAX, without commas; compared case-insensitively
+   * with the categories the workspace has. In multipart/form-data, the field is repeated for each
    *
-   * @var {string}
+   * @var {string[]}
    */
-  readonly category: string;
+  readonly categories: readonly string[];
 
   /**
    * Title of the manual; taken from the PDF metadata or the file name when omitted

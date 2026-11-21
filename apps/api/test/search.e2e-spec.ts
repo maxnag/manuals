@@ -45,6 +45,7 @@ describe('SearchRepository (e2e, rag_test)', () => {
       sourceFile: 'oven.md',
       title: 'Oven',
       categories: ['oven'],
+      appliance: null,
       languages: ['en'],
       fileHash: 'oven-hash',
       pageCount: 2,
@@ -280,7 +281,8 @@ describe('SearchRepository (e2e, rag_test)', () => {
         documentId,
         sourceFile: 'oven.md',
         title: 'Oven',
-        category: 'oven',
+        categories: ['oven'],
+        appliance: null,
         language: 'en',
         pageFrom: 1,
         pageTo: 1,
@@ -316,7 +318,7 @@ describe('SearchRepository (e2e, rag_test)', () => {
 
       const chunks = await searchRepository.findNearest(query({ categories: ['oven'] }));
 
-      expect(chunks.map(found => found.category)).toEqual(['oven']);
+      expect(chunks.map(found => found.categories)).toEqual([['oven']]);
     });
 
     it.each([
@@ -332,12 +334,24 @@ describe('SearchRepository (e2e, rag_test)', () => {
         sourceFile: 'microwave.md',
         fileHash: 'microwave',
         categories: ['Kitchen', 'microwave'],
+        appliance: null,
         chunks: [chunk(0, [0.8, 0.6, 0])]
       });
 
       const chunks = await searchRepository.findNearest(query({ categories }));
 
       expect(chunks.map(found => found.sourceFile).sort((left, right) => left.localeCompare(right))).toEqual(expected);
+    });
+
+    it('returns the categories of the document of each chunk in their order, and its kind of product', async () => {
+      await store({ categories: ['Kitchen', 'oven'], appliance: 'oven' });
+
+      const chunks = await searchRepository.findNearest(query());
+
+      expect(chunks.map(found => [found.categories, found.appliance])).toEqual([
+        [['Kitchen', 'oven'], 'oven'],
+        [['Kitchen', 'oven'], 'oven']
+      ]);
     });
 
     it('filters by categories only within the workspace', async () => {
@@ -347,6 +361,7 @@ describe('SearchRepository (e2e, rag_test)', () => {
         sourceFile: 'secret.md',
         fileHash: 'secret',
         categories: ['kitchen'],
+        appliance: null,
         chunks: [chunk(0, [1, 0, 0])]
       });
 

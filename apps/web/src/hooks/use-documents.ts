@@ -42,7 +42,7 @@ export const useDocuments = (): IDocumentsState => {
   });
 
   const categories = useMemo(
-    () => [...new Set((documents ?? []).map(document => document.category))].sort((left, right) => left.localeCompare(right)),
+    () => [...new Set((documents ?? []).flatMap(document => document.categories))].sort((left, right) => left.localeCompare(right)),
     [documents]
   );
 

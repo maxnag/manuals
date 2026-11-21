@@ -74,7 +74,7 @@ export const ChatForm = ({ categories, asking, blocked = false, canClear, onAsk,
     }
 
     setQuestion('');
-    onAsk(category ? { question: asked, category } : { question: asked });
+    onAsk(category ? { question: asked, categories: [category] } : { question: asked });
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {

@@ -68,11 +68,18 @@ interface IMcpPassage {
   readonly title: string | null;
 
   /**
-   * Category of the manual
+   * Categories of the manual in the order the user gave them
    *
-   * @var {string}
+   * @var {string[]}
    */
-  readonly category: string;
+  readonly categories: readonly string[];
+
+  /**
+   * Kind of product the manual is for; null when it was not named
+   *
+   * @var {string | null}
+   */
+  readonly appliance: string | null;
 
   /**
    * First PDF page; null for formats without pages
@@ -273,7 +280,8 @@ export class McpService {
     return {
       source_file: chunk.sourceFile,
       title: chunk.title,
-      category: chunk.category,
+      categories: chunk.categories,
+      appliance: chunk.appliance,
       page_from: chunk.pageFrom,
       page_to: chunk.pageTo,
       section: chunk.section,

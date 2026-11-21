@@ -10,7 +10,7 @@ import { Readable } from 'node:stream';
 import request from 'supertest';
 import { App } from 'supertest/types';
 
-import { DocumentStatusEnum, IAuthResponse, IDocument } from '@manuals/shared';
+import { DOCUMENT_CATEGORIES_MAX, DocumentStatusEnum, IAuthResponse, IDocument } from '@manuals/shared';
 
 import { FILE_STORAGE, INGESTION_QUEUE } from '../src/constants';
 import { AuthController } from '../src/modules/auth/controllers/auth.controller';
@@ -70,7 +70,7 @@ describe('Workspace isolation over HTTP (e2e, rag_test)', () => {
     const response = await request(app.getHttpServer())
       .post('/api/documents')
       .set('Authorization', auth)
-      .field('category', 'oven')
+      .field('categories', 'oven')
       .attach('file', PDF, fileName)
       .expect(202);
 
@@ -148,7 +148,7 @@ describe('Workspace isolation over HTTP (e2e, rag_test)', () => {
     for (const call of [
       request(server).get('/api/documents'),
       request(server).get('/api/categories'),
-      request(server).post('/api/documents').field('category', 'oven').attach('file', PDF, 'oven.pdf')
+      request(server).post('/api/documents').field('categories', 'oven').attach('file', PDF, 'oven.pdf')
     ]) {
       const response = await call.set('Authorization', auth).expect(401);
 
@@ -234,6 +234,48 @@ describe('Workspace isolation over HTTP (e2e, rag_test)', () => {
 
     expect(again.id).toBe(first.id);
     expect(other.id).not.toBe(first.id);
+  });
+
+  it('takes the categories of an upload as a repeated field, in order, each once, as the workspace spells them', async () => {
+    const { auth } = await createSession();
+    const server = app.getHttpServer();
+    const response = await request(server)
+      .post('/api/documents')
+      .set('Authorization', auth)
+      .field('categories', 'Kitchen')
+      .field('categories', ' oven ')
+      .field('categories', 'KITCHEN')
+      .attach('file', PDF, 'oven.pdf')
+      .expect(202);
+
+    expect((response.body as IDocument).categories).toEqual(['Kitchen', 'oven']);
+    expect((await request(server).get('/api/categories?selected=kitchen').set('Authorization', auth).expect(200)).body).toEqual([
+      { category: 'Kitchen', documents: 1, languages: [], selected: true },
+      { category: 'oven', documents: 1, languages: [], selected: false }
+    ]);
+  });
+
+  it('refuses an upload without categories, with more than a manual may have, or with a comma in one', async () => {
+    const { auth } = await createSession();
+    const server = app.getHttpServer();
+    const tooMany = Array.from({ length: DOCUMENT_CATEGORIES_MAX + 1 }, (_, index) => `c${index}`).reduce(
+      (call, category) => call.field('categories', category),
+      request(server).post('/api/documents').set('Authorization', auth)
+    );
+
+    const missing = await request(server).post('/api/documents').set('Authorization', auth).attach('file', PDF, 'oven.pdf').expect(400);
+    const many = await tooMany.attach('file', PDF, 'oven.pdf').expect(400);
+
+    const withComma = await request(server)
+      .post('/api/documents')
+      .set('Authorization', auth)
+      .field('categories', 'oven, kitchen')
+      .attach('file', PDF, 'oven.pdf')
+      .expect(400);
+
+    expect(missing.body).toMatchObject({ message: expect.arrayContaining(['categories must be an array']) as unknown });
+    expect(withComma.body).toMatchObject({ message: ['each value in categories must not contain ","'] });
+    expect(many.body).toMatchObject({ message: [`categories must contain no more than ${DOCUMENT_CATEGORIES_MAX} elements`] });
   });
 
   it('removes a pending document from the queue before deleting it', async () => {

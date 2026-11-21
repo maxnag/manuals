@@ -18,15 +18,15 @@ describe('chat-api (unit)', () => {
     expect(request).toHaveBeenCalledWith('categories');
   });
 
-  it('askQuestion posts the question with its category as JSON to chat', async () => {
+  it('askQuestion posts the question with its categories as JSON to chat', async () => {
     const answer = { answer: 'Clean the filter [oven.pdf, p. 12]' };
 
     jest.mocked(request).mockResolvedValue(answer);
 
-    await expect(askQuestion({ question: 'E-5?', category: 'oven' })).resolves.toEqual(answer);
+    await expect(askQuestion({ question: 'E-5?', categories: ['oven'] })).resolves.toEqual(answer);
     expect(request).toHaveBeenCalledWith(
       'chat',
-      expect.objectContaining({ method: 'POST', body: '{"question":"E-5?","category":"oven"}' })
+      expect.objectContaining({ method: 'POST', body: '{"question":"E-5?","categories":["oven"]}' })
     );
   });
 

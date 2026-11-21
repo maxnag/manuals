@@ -151,7 +151,7 @@ const main = async (): Promise<number> => {
             sourceFile: path.basename(filePath),
             content: await readFile(filePath),
             workspaceId: values.workspace,
-            category: values.category,
+            categories: values.category === undefined ? undefined : [values.category],
             title: values.title,
             languages: values.languages?.split(',').map(language => language.trim()),
             dryRun: values['dry-run'],

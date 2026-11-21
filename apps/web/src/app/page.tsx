@@ -11,7 +11,7 @@ import { useChat } from '../hooks/use-chat';
 import { useProviderSettings } from '../hooks/use-provider-settings';
 
 /**
- * Chat: a question about the account's manuals, optionally restricted to one category. Questions go one at a time;
+ * Chat: a question about the account's manuals, optionally restricted to categories. Questions go one at a time;
  * the newest answer is on top. The history and the calls live in useChat, the question form in ChatForm. Back from a
  * cited manual, the page returns to where it was left, once the stored history is on screen
  *
@@ -85,7 +85,7 @@ const ChatPage = (): ReactNode => {
           <ChatExchange
             key={exchange.id}
             question={exchange.question}
-            category={exchange.category}
+            categories={exchange.categories}
             response={exchange.response}
             error={exchange.error}
           />

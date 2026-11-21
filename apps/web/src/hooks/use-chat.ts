@@ -36,7 +36,7 @@ export const useChat = (): IChatState => {
   const exchanges = useMemo(() => (pending ? [pending, ...history] : history), [pending, history]);
 
   const ask = async (chatRequest: IChatRequest): Promise<void> => {
-    const exchange: IExchange = { id: crypto.randomUUID(), question: chatRequest.question, category: chatRequest.category };
+    const exchange: IExchange = { id: crypto.randomUUID(), question: chatRequest.question, categories: chatRequest.categories };
     let settled: IExchange;
 
     setPending(exchange);

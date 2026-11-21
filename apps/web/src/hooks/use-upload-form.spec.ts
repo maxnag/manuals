@@ -14,7 +14,8 @@ const UPLOADED: IDocument = {
   id: 'd1',
   source_file: 'oven.pdf',
   title: null,
-  category: 'oven',
+  categories: ['oven'],
+  appliance: null,
   languages: [],
   status: DocumentStatusEnum.PENDING,
   error: null,
@@ -80,7 +81,13 @@ describe('useUploadForm (unit)', () => {
     const { result } = renderForm();
 
     expect(result.current).toEqual(
-      expect.objectContaining({ file: null, values: { category: '', title: '', languages: '' }, busy: false, locked: false, error: null })
+      expect.objectContaining({
+        file: null,
+        values: { category: '', title: '', languages: '' },
+        busy: false,
+        locked: false,
+        error: null
+      })
     );
   });
 
@@ -190,7 +197,7 @@ describe('useUploadForm (unit)', () => {
       act(() => result.current.change('title', '   '));
       await act(async () => result.current.submit(submitEvent()));
 
-      expect(sentFormData().get('category')).toBe('oven');
+      expect(sentFormData().getAll('categories')).toEqual(['oven']);
       expect(sentFormData().has('title')).toBe(false);
       expect(onUploaded).toHaveBeenCalledWith(UPLOADED);
       expect(result.current.busy).toBe(false);

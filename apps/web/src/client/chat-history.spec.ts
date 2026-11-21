@@ -19,7 +19,7 @@ const OTHER_USER = 'user-b';
 const exchange = (id: string): IExchange => ({
   id,
   question: `question ${id}`,
-  category: undefined,
+  categories: undefined,
   response: { answer: `answer ${id}` } as IChatResponse
 });
 
@@ -63,7 +63,7 @@ describe('chat-history (unit)', () => {
   it('stores the history in sessionStorage under the user id, so a reload brings it back', () => {
     writeChatHistory(USER, [exchange('1')]);
 
-    expect(JSON.parse(sessionStorage.getItem(`manuals:chat:${USER}`) ?? 'null')).toEqual([exchange('1')]);
+    expect(JSON.parse(sessionStorage.getItem(`manuals:chat:v2:${USER}`) ?? 'null')).toEqual([exchange('1')]);
     expect(reloadModule().readChatHistory(USER)).toEqual([exchange('1')]);
   });
 
@@ -88,7 +88,7 @@ describe('chat-history (unit)', () => {
     writeChatHistory(USER, []);
 
     expect(readChatHistory(USER)).toEqual([]);
-    expect(sessionStorage.getItem(`manuals:chat:${USER}`)).toBeNull();
+    expect(sessionStorage.getItem(`manuals:chat:v2:${USER}`)).toBeNull();
   });
 
   it('tells every subscriber of a change until it unsubscribes', () => {
@@ -114,8 +114,8 @@ describe('chat-history (unit)', () => {
   });
 
   it('reads a damaged or foreign stored value as no history', () => {
-    sessionStorage.setItem(`manuals:chat:${USER}`, '{not json');
-    sessionStorage.setItem(`manuals:chat:${OTHER_USER}`, '{"an":"object"}');
+    sessionStorage.setItem(`manuals:chat:v2:${USER}`, '{not json');
+    sessionStorage.setItem(`manuals:chat:v2:${OTHER_USER}`, '{"an":"object"}');
 
     expect(readChatHistory(USER)).toEqual([]);
     expect(readChatHistory(OTHER_USER)).toEqual([]);

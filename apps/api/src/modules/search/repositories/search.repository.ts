@@ -108,7 +108,7 @@ export class SearchRepository {
    * cannot match the predicate of the partial HNSW index `WHERE model_id = <id>` and falls back to a full scan, and the
    * ORDER BY must repeat the indexed expression `embedding::vector(<dims>)` exactly. Both are integers checked here.
    * The iterative scan keeps walking the index until LIMIT rows pass the workspace and category filters;
-   * its relaxed order is restored by the outer ORDER BY
+   * its relaxed order is restored by the outer ORDER BY, which also reads the categories of the found rows only
    *
    * @param {IVectorSearchQuery} query
    *
@@ -131,7 +131,7 @@ export class SearchRepository {
 
       const { rows } = await client.query<ICandidateChunk & { distance: number }>(
         `WITH nearest AS MATERIALIZED (
-           SELECT c.id::text AS "id", d.id AS "documentId", d.source_file AS "sourceFile", d.title, d.category,
+           SELECT c.id::text AS "id", d.id AS "documentId", d.source_file AS "sourceFile", d.title, d.appliance,
                   c.content, c.language, c.page_from AS "pageFrom", c.page_to AS "pageTo", c.section,
                   c.chunk_type AS "chunkType", e.embedding::vector(${dims}) AS embedding,
                   e.embedding::vector(${dims}) <=> $1::vector(${dims}) AS distance
@@ -145,7 +145,12 @@ export class SearchRepository {
            ORDER BY e.embedding::vector(${dims}) <=> $1::vector(${dims})
            LIMIT $5
          )
-         SELECT *, 1 - distance AS score FROM nearest ORDER BY distance`,
+         SELECT n.*, 1 - n.distance AS score,
+                (SELECT coalesce(array_agg(k.name ORDER BY dc.position), '{}')
+                 FROM document_categories dc JOIN categories k ON k.id = dc.category_id
+                 WHERE dc.document_id = n."documentId") AS categories
+         FROM nearest n
+         ORDER BY n.distance`,
         [toSql([...query.vector]), query.workspaceId, DocumentStatusEnum.READY, [...query.categories], query.limit]
       );
 

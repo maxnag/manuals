@@ -3,6 +3,7 @@ import { ApiBadRequestResponse, ApiBearerAuth, ApiOkResponse, ApiOperation, ApiT
 
 import { DOCUMENT_CATEGORIES_MAX, ICategory } from '@manuals/shared';
 
+import { categoryList } from '../../../helpers/category.helper';
 import { WorkspaceId } from '../../session/decorators/workspace-id.decorator';
 import { WorkspaceGuard } from '../../session/guards/workspace.guard';
 import { CategoriesQueryDTO } from '../DTOs/categories-query.d-t-o';
@@ -43,6 +44,6 @@ export class CategoriesController {
   @ApiBadRequestResponse({ description: `An empty or too long category, or more than ${DOCUMENT_CATEGORIES_MAX} selected` })
   @ApiUnauthorizedResponse({ description: 'Missing, invalid or expired session token (`code: invalid_session`)' })
   gets(@Query() query: CategoriesQueryDTO, @WorkspaceId() workspaceId: string): Promise<ICategory[]> {
-    return this.searchService.listCategories(workspaceId, [query.selected ?? []].flat());
+    return this.searchService.listCategories(workspaceId, categoryList(query.selected));
   }
 }

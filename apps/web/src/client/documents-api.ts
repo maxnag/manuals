@@ -36,7 +36,10 @@ export const uploadDocument = async (file: File, fields: IDocumentUpload): Promi
   const formData = new FormData();
 
   formData.append('file', file);
-  formData.append('category', fields.category);
+
+  for (const category of fields.categories) {
+    formData.append('categories', category);
+  }
 
   if (fields.title) {
     formData.append('title', fields.title);

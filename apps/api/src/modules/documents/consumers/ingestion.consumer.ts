@@ -89,7 +89,7 @@ export class IngestionConsumer extends WorkerHost {
       sourceFile: document.source_file,
       content: await this.fileStorage.read(documentStorageKey(workspaceId, documentId)),
       workspaceId,
-      category: document.category,
+      categories: document.categories,
       title: document.title ?? undefined,
       languages
     });

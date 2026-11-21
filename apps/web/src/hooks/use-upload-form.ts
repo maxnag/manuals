@@ -1,6 +1,6 @@
 import { type DragEvent, type SubmitEvent, useState } from 'react';
 
-import type { IDocument } from '@manuals/shared';
+import { DOCUMENT_CATEGORY_SEPARATOR, type IDocument } from '@manuals/shared';
 
 import { uploadDocument } from '../client/documents-api';
 import { validateUploadFile } from '../client/upload-validation';
@@ -77,7 +77,14 @@ export const useUploadForm = (
 
     try {
       onUploaded(
-        await uploadDocument(file, { category: values.category.trim(), title: values.title.trim(), languages: values.languages.trim() })
+        await uploadDocument(file, {
+          categories: values.category
+            .split(DOCUMENT_CATEGORY_SEPARATOR)
+            .map(category => category.trim())
+            .filter(Boolean),
+          title: values.title.trim(),
+          languages: values.languages.trim()
+        })
       );
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Upload failed');

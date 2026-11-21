@@ -14,7 +14,8 @@ const source = (overrides: Partial<ISource> = {}): ISource => ({
   source_file: 'oven.pdf',
   page: 12,
   section: '6. Error codes',
-  category: 'oven',
+  categories: ['oven'],
+  appliance: null,
   language: 'uk',
   score: 0.734,
   ...overrides

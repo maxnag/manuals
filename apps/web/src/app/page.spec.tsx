@@ -32,7 +32,6 @@ const CATEGORIES: ICategory[] = [
 const response = (answer: string): IChatResponse => ({
   answer,
   answer_language: 'en',
-  category: 'oven',
   sources: [],
   used_chunks: [],
   provider: 'ollama'
@@ -153,7 +152,7 @@ describe('ChatPage (unit)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Ask' }));
 
     await screen.findByText('ok');
-    expect(sentQuestion()).toEqual({ question: 'E-5?', category: 'oven' });
+    expect(sentQuestion()).toEqual({ question: 'E-5?', categories: ['oven'] });
   });
 
   it('adds a new line on Shift+Enter instead of asking', async () => {
@@ -262,7 +261,7 @@ describe('ChatPage (unit)', () => {
       const scrollSpy = jest.spyOn(window, 'scrollTo').mockImplementation();
 
       fakeAPI(question => Promise.resolve(response(`answer to ${question}`)));
-      writeChatHistory('', [{ id: '1', question: 'E-5?', category: undefined, response: response('answer to E-5?') }]);
+      writeChatHistory('', [{ id: '1', question: 'E-5?', categories: undefined, response: response('answer to E-5?') }]);
       window.scrollY = 900;
       rememberChatScroll();
       renderPage();
@@ -277,7 +276,7 @@ describe('ChatPage (unit)', () => {
       const scrollSpy = jest.spyOn(window, 'scrollTo').mockImplementation();
 
       fakeAPI(question => Promise.resolve(response(`answer to ${question}`)));
-      writeChatHistory('', [{ id: '1', question: 'E-5?', category: undefined, response: response('answer to E-5?') }]);
+      writeChatHistory('', [{ id: '1', question: 'E-5?', categories: undefined, response: response('answer to E-5?') }]);
       renderPage();
 
       expect(await screen.findByText('answer to E-5?')).toBeInTheDocument();

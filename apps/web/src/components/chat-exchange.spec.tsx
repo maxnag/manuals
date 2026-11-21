@@ -12,7 +12,8 @@ const CHUNK = {
   source_file: 'oven.pdf',
   page: 12,
   section: '6. Error codes',
-  category: 'oven',
+  categories: ['oven'],
+  appliance: null,
   language: 'en',
   score: 0.81
 };
@@ -27,7 +28,6 @@ const CHUNK = {
 const answer = (overrides: Partial<IChatResponse> = {}): IChatResponse => ({
   answer: 'Fictio KO60: E-5 is a sensor fault [oven.pdf, p. 12]',
   answer_language: 'uk',
-  category: 'oven',
   sources: [CHUNK],
   used_chunks: [CHUNK],
   provider: 'ollama',
@@ -37,7 +37,7 @@ const answer = (overrides: Partial<IChatResponse> = {}): IChatResponse => ({
 
 describe('ChatExchange (unit)', () => {
   it('shows the question and a progress line while the answer is generated', () => {
-    render(<ChatExchange question="Що означає E-5?" category="oven" response={undefined} error={undefined} />);
+    render(<ChatExchange question="Що означає E-5?" categories={['oven']} response={undefined} error={undefined} />);
 
     expect(screen.getByText('Що означає E-5?')).toBeInTheDocument();
     expect(screen.getByText('oven')).toBeInTheDocument();
@@ -45,14 +45,14 @@ describe('ChatExchange (unit)', () => {
   });
 
   it('shows why the request failed instead of the progress line', () => {
-    render(<ChatExchange question="q" category={undefined} response={undefined} error="The API is unavailable" />);
+    render(<ChatExchange question="q" categories={undefined} response={undefined} error="The API is unavailable" />);
 
     expect(screen.getByText('The API is unavailable')).toBeInTheDocument();
     expect(screen.queryByText(/Searching the manuals/)).not.toBeInTheDocument();
   });
 
   it('shows the answer with its language, provider, citation and sources', () => {
-    const { container } = render(<ChatExchange question="q" category={undefined} response={answer()} error={undefined} />);
+    const { container } = render(<ChatExchange question="q" categories={undefined} response={answer()} error={undefined} />);
 
     expect(screen.getByTitle('Language of the question and the answer: Ukrainian')).toHaveTextContent('uk');
     expect(screen.getByText('by ollama')).toBeInTheDocument();
@@ -65,7 +65,7 @@ describe('ChatExchange (unit)', () => {
     render(
       <ChatExchange
         question="באיזו טמפרטורה כדאי לבשל פיצה?"
-        category="oven"
+        categories={['oven']}
         response={answer({ answer: 'תנור: 220 מעלות [oven.pdf, p. 12]', answer_language: 'he' })}
         error={undefined}
       />
@@ -76,7 +76,7 @@ describe('ChatExchange (unit)', () => {
   });
 
   it('opens the context with the question translations and the fragment text', async () => {
-    render(<ChatExchange question="q" category={undefined} response={answer()} error={undefined} />);
+    render(<ChatExchange question="q" categories={undefined} response={answer()} error={undefined} />);
 
     await userEvent.click(screen.getByText('Show context (1 fragments)'));
 
@@ -88,7 +88,7 @@ describe('ChatExchange (unit)', () => {
     render(
       <ChatExchange
         question="q"
-        category={undefined}
+        categories={undefined}
         response={answer({
           answer: 'Не знайдено в інструкції',
           sources: [],
@@ -108,7 +108,7 @@ describe('ChatExchange (unit)', () => {
   });
 
   it('does not show the translations block when the question was not translated', async () => {
-    render(<ChatExchange question="q" category={undefined} response={answer({ translated_queries: [] })} error={undefined} />);
+    render(<ChatExchange question="q" categories={undefined} response={answer({ translated_queries: [] })} error={undefined} />);
 
     await userEvent.click(screen.getByText(/Show context/));
 
@@ -117,7 +117,7 @@ describe('ChatExchange (unit)', () => {
 
   describe('links to the cited place', () => {
     it('links the citation, the source and the context fragment to the cited page, marked as opened from the chat', async () => {
-      render(<ChatExchange question="q" category={undefined} response={answer()} error={undefined} />);
+      render(<ChatExchange question="q" categories={undefined} response={answer()} error={undefined} />);
       await userEvent.setup().click(screen.getByText(/Show context/));
 
       const href = `/documents/${CHUNK.document_id}?page=12&from=chat`;
@@ -132,7 +132,7 @@ describe('ChatExchange (unit)', () => {
       render(
         <ChatExchange
           question="q"
-          category={undefined}
+          categories={undefined}
           response={answer({ sources: [chunk], used_chunks: [chunk], answer: 'See [hob.md, Child lock]' })}
           error={undefined}
         />
@@ -142,24 +142,42 @@ describe('ChatExchange (unit)', () => {
     });
   });
 
-  describe('category', () => {
-    it('shows the category the question was asked within once, not again for the answer', () => {
-      render(<ChatExchange question="q" category="oven" response={answer({ category: 'oven' })} error={undefined} />);
+  describe('categories', () => {
+    it('shows the categories the question was asked within once, not again for the answer', () => {
+      render(<ChatExchange question="q" categories={['oven']} response={answer()} error={undefined} />);
 
       expect(screen.getAllByText('oven')).toHaveLength(1);
       expect(screen.getByText('oven')).toHaveAttribute('title', 'Asked within this category');
     });
 
-    it('shows the category of the answer for a question to all manuals', () => {
-      render(<ChatExchange question="q" category={undefined} response={answer({ category: 'oven' })} error={undefined} />);
+    it('shows every category the question was asked within', () => {
+      render(<ChatExchange question="q" categories={['kitchen', 'oven']} response={answer()} error={undefined} />);
 
-      expect(screen.getByText('oven')).toHaveAttribute('title', 'Category the answer is about');
+      expect(screen.getByText('kitchen')).toHaveAttribute('title', 'Asked within this category');
+      expect(screen.getByText('oven')).toHaveAttribute('title', 'Asked within this category');
     });
 
-    it('shows no category when there is none to show', () => {
-      render(<ChatExchange question="q" category={undefined} response={answer({ category: null })} error={undefined} />);
+    it('shows, for a question to all manuals, the kind of product the cited manuals share, not their categories', () => {
+      const oven = { ...CHUNK, appliance: 'oven' };
+      const other = { ...CHUNK, chunk_id: 'c2', document_id: 'd2', categories: ['kitchen'], appliance: 'oven' };
 
-      expect(screen.queryByText('oven')).not.toBeInTheDocument();
+      render(<ChatExchange question="q" categories={undefined} response={answer({ sources: [oven, other] })} error={undefined} />);
+
+      expect(screen.getByText('oven')).toHaveAttribute('title', 'Kind of product the answer is about');
+      expect(screen.queryByText('kitchen')).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ['of different kinds', [{ appliance: 'oven' }, { appliance: 'induction hob' }]],
+      ['of a kind that was not named', [{ appliance: null }, { appliance: null }]],
+      ['partly of a named kind', [{ appliance: 'oven' }, { appliance: null }]],
+      ['none, nothing is cited', []]
+    ])('shows no kind of product when the cited manuals are %s', (_case, kinds) => {
+      const sources = kinds.map((kind, index) => ({ ...CHUNK, chunk_id: `c${index}`, ...kind }));
+
+      render(<ChatExchange question="q" categories={[]} response={answer({ sources })} error={undefined} />);
+
+      expect(screen.queryByTitle('Kind of product the answer is about')).not.toBeInTheDocument();
     });
   });
 });

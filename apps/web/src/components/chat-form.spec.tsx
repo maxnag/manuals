@@ -57,7 +57,7 @@ describe('ChatForm (unit)', () => {
     await userEvent.type(questionField(), 'E-5?');
     await userEvent.click(screen.getByRole('button', { name: 'Ask' }));
 
-    expect(onAsk).toHaveBeenCalledWith({ question: 'E-5?', category: 'oven' });
+    expect(onAsk).toHaveBeenCalledWith({ question: 'E-5?', categories: ['oven'] });
     expect(screen.getByRole('combobox')).toHaveValue('oven');
   });
 

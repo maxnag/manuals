@@ -130,11 +130,18 @@ export interface IRetrievedChunk {
   readonly title: string | null;
 
   /**
-   * Category of the manual
+   * Categories of the manual in the order the user gave them
    *
-   * @var {string}
+   * @var {string[]}
    */
-  readonly category: string;
+  readonly categories: readonly string[];
+
+  /**
+   * Kind of product the manual is for; null when it was not named
+   *
+   * @var {string | null}
+   */
+  readonly appliance: string | null;
 
   /**
    * Chunk text

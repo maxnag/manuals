@@ -1,8 +1,11 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsNotEmpty, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 
-import { CHAT_CATEGORY_MAX_LENGTH, DOCUMENT_CATEGORIES_MAX } from '@manuals/shared';
+import { CHAT_CATEGORY_MAX_LENGTH, DOCUMENT_CATEGORIES_MAX, DOCUMENT_CATEGORY_SEPARATOR } from '@manuals/shared';
+
+import { CATEGORY_NAME_PATTERN } from '../../../constants';
+import { toCategoryList } from '../../../helpers/category.helper';
 
 /**
  * Query of GET /api/categories. A repeated parameter (`?selected=kitchen&selected=oven`), not a comma-separated one:
@@ -23,11 +26,12 @@ export class CategoriesQueryDTO {
     example: ['kitchen', 'oven']
   })
   @IsOptional()
-  @Transform(({ value }: { value: unknown }) => (value === undefined ? undefined : [value].flat()))
+  @Transform(toCategoryList)
   @IsArray()
   @ArrayMaxSize(DOCUMENT_CATEGORIES_MAX)
   @IsString({ each: true })
   @IsNotEmpty({ each: true })
   @MaxLength(CHAT_CATEGORY_MAX_LENGTH, { each: true })
+  @Matches(CATEGORY_NAME_PATTERN, { each: true, message: `each value in $property must not contain "${DOCUMENT_CATEGORY_SEPARATOR}"` })
   readonly selected?: string | string[];
 }

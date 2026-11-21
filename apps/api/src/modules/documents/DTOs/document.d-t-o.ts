@@ -1,22 +1,53 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBooleanString, IsNotEmpty, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
+import { Transform } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsBooleanString,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  Matches,
+  MaxLength
+} from 'class-validator';
 
-import { CHAT_CATEGORY_MAX_LENGTH, DOCUMENT_SOURCE_FILE_MAX_LENGTH, IDocumentUpload } from '@manuals/shared';
+import {
+  CHAT_CATEGORY_MAX_LENGTH,
+  DOCUMENT_CATEGORIES_MAX,
+  DOCUMENT_CATEGORY_SEPARATOR,
+  DOCUMENT_SOURCE_FILE_MAX_LENGTH
+} from '@manuals/shared';
+
+import { CATEGORY_NAME_PATTERN } from '../../../constants';
+import { toCategoryList } from '../../../helpers/category.helper';
 
 /**
- * Form fields of POST /api/documents; the file itself comes in the "file" field
+ * Form fields of POST /api/documents; the file itself comes in the "file" field. The categories arrive as a repeated
+ * field (`categories=oven`, `categories=kitchen`): one as a string, several as an array, both validated as an array
  */
-export class DocumentUploadDTO implements IDocumentUpload {
+export class DocumentUploadDTO {
   /**
-   * Category of the manual
+   * Categories of the manual, the main one first
    *
-   * @var {string}
+   * @var {string | string[]}
    */
-  @ApiProperty({ description: 'Free-form category; questions can be restricted to it', example: 'induction_hob' })
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(CHAT_CATEGORY_MAX_LENGTH)
-  readonly category!: string;
+  @ApiProperty({
+    type: [String],
+    description:
+      `1 to ${DOCUMENT_CATEGORIES_MAX} categories, the field repeated for each; the first is the main one and names the kind of appliance. ` +
+      'Compared case-insensitively with the categories the workspace has, which keep their spelling',
+    example: ['induction_hob', 'kitchen']
+  })
+  @Transform(toCategoryList)
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(DOCUMENT_CATEGORIES_MAX)
+  @IsString({ each: true })
+  @IsNotEmpty({ each: true })
+  @MaxLength(CHAT_CATEGORY_MAX_LENGTH, { each: true })
+  @Matches(CATEGORY_NAME_PATTERN, { each: true, message: `each value in $property must not contain "${DOCUMENT_CATEGORY_SEPARATOR}"` })
+  readonly categories!: string | string[];
 
   /**
    * Title of the manual

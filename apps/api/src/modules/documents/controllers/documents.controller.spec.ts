@@ -17,7 +17,8 @@ const DOCUMENT: IDocument = {
   id: DOCUMENT_ID,
   source_file: 'oven.pdf',
   title: null,
-  category: 'oven',
+  categories: ['oven'],
+  appliance: null,
   languages: ['en'],
   status: DocumentStatusEnum.READY,
   error: null,
@@ -71,14 +72,16 @@ describe('DocumentsController (unit)', () => {
       const file = createMock<Express.Multer.File>();
       const uploadSpy = jest.spyOn(documentsService, 'upload').mockResolvedValue(DOCUMENT);
 
-      await expect(controller.create(file, { category: 'oven' }, WORKSPACE_ID, REQUEST_ID)).resolves.toBe(DOCUMENT);
-      expect(uploadSpy).toHaveBeenCalledWith(WORKSPACE_ID, file, { category: 'oven' }, REQUEST_ID);
+      await expect(controller.create(file, { categories: ['oven'] }, WORKSPACE_ID, REQUEST_ID)).resolves.toBe(DOCUMENT);
+      expect(uploadSpy).toHaveBeenCalledWith(WORKSPACE_ID, file, { categories: ['oven'] }, REQUEST_ID);
     });
 
     it('lets a refused upload through', async () => {
       jest.spyOn(documentsService, 'upload').mockRejectedValue(new BadRequestException('Not a PDF'));
 
-      await expect(controller.create(undefined, { category: 'oven' }, WORKSPACE_ID, undefined)).rejects.toBeInstanceOf(BadRequestException);
+      await expect(controller.create(undefined, { categories: ['oven'] }, WORKSPACE_ID, undefined)).rejects.toBeInstanceOf(
+        BadRequestException
+      );
     });
   });
 

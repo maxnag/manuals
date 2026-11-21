@@ -23,7 +23,8 @@ const doc = (overrides: Partial<IDocument> = {}): IDocument => ({
   id: 'd1',
   source_file: 'oven.pdf',
   title: 'Fictio KO60',
-  category: 'oven',
+  categories: ['oven'],
+  appliance: null,
   languages: ['en'],
   status: DocumentStatusEnum.READY,
   error: null,
@@ -73,7 +74,7 @@ const upload = async (container: HTMLElement): Promise<void> => {
     container.querySelector('input[type="file"]') as HTMLInputElement,
     new File(['%PDF'], 'hob.pdf', { type: 'application/pdf' })
   );
-  await userEvent.type(screen.getByLabelText(/Category/), 'hob');
+  await userEvent.type(screen.getByLabelText(/Categories/), 'hob');
   await userEvent.click(screen.getByRole('button', { name: 'Upload' }));
 };
 
@@ -88,7 +89,7 @@ describe('DocumentsPage (unit)', () => {
   beforeEach(() => {
     api.documents = [];
     api.settings = SETTINGS;
-    api.uploaded = doc({ id: 'new', source_file: 'hob.pdf', title: null, category: 'hob', status: DocumentStatusEnum.PENDING });
+    api.uploaded = doc({ id: 'new', source_file: 'hob.pdf', title: null, categories: ['hob'], status: DocumentStatusEnum.PENDING });
     jest.mocked(request).mockImplementation((path: string, init?: RequestInit) => {
       if (path === 'settings/providers') {
         return Promise.resolve(api.settings);
@@ -120,7 +121,7 @@ describe('DocumentsPage (unit)', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Add your API key to upload manuals');
     expect(screen.getByRole('link', { name: 'Open settings' })).toHaveAttribute('href', '/settings');
-    expect(screen.getByLabelText(/Category/)).toBeDisabled();
+    expect(screen.getByLabelText(/Categories/)).toBeDisabled();
   });
 
   it('says there are no manuals yet', async () => {
@@ -130,7 +131,7 @@ describe('DocumentsPage (unit)', () => {
   });
 
   it('lists the manuals and suggests their categories in the form', async () => {
-    api.documents = [doc(), doc({ id: 'd2', title: 'Hob', category: 'hob' })];
+    api.documents = [doc(), doc({ id: 'd2', title: 'Hob', categories: ['hob'] })];
     const { container } = renderPage();
 
     expect(await screen.findByText('Fictio KO60')).toBeInTheDocument();
@@ -162,7 +163,7 @@ describe('DocumentsPage (unit)', () => {
     api.documents = [{ ...api.uploaded, status: DocumentStatusEnum.READY }];
 
     await waitFor(() => expect(screen.getByRole('group')).toBeEnabled());
-    expect(screen.getByLabelText(/Category/)).toHaveValue('');
+    expect(screen.getByLabelText(/Categories/)).toHaveValue('');
     expect(screen.getByText(/Drop a PDF manual here/)).toBeInTheDocument();
   });
 
@@ -175,7 +176,7 @@ describe('DocumentsPage (unit)', () => {
 
     expect(await screen.findByText('No text layer')).toBeInTheDocument();
     expect(screen.getByRole('group')).toBeEnabled();
-    expect(screen.getByLabelText(/Category/)).toHaveValue('hob');
+    expect(screen.getByLabelText(/Categories/)).toHaveValue('hob');
   });
 
   it('resets the form at once when the API returns a manual that is already ready', async () => {
@@ -185,7 +186,7 @@ describe('DocumentsPage (unit)', () => {
     await screen.findByText(/No manuals yet/);
     await upload(container);
 
-    await waitFor(() => expect(screen.getByLabelText(/Category/)).toHaveValue(''));
+    await waitFor(() => expect(screen.getByLabelText(/Categories/)).toHaveValue(''));
   });
 
   it('polls only while something is in progress', async () => {
@@ -204,7 +205,7 @@ describe('DocumentsPage (unit)', () => {
   });
 
   it('removes a deleted manual from the list', async () => {
-    api.documents = [doc(), doc({ id: 'd2', title: 'Hob', category: 'hob' })];
+    api.documents = [doc(), doc({ id: 'd2', title: 'Hob', categories: ['hob'] })];
     renderPage();
 
     const row = (await screen.findByText('Hob')).closest('li') as HTMLElement;

@@ -1,7 +1,13 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-import { DOCUMENT_UPLOAD_MAX_BYTES, DocumentStatusEnum, type IDocument } from '@manuals/shared';
+import {
+  CHAT_CATEGORY_MAX_LENGTH,
+  DOCUMENT_CATEGORIES_MAX,
+  DOCUMENT_UPLOAD_MAX_BYTES,
+  DocumentStatusEnum,
+  type IDocument
+} from '@manuals/shared';
 
 import { request } from '../client/request';
 import { RequestError } from '../client/request-error';
@@ -13,7 +19,8 @@ const UPLOADED: IDocument = {
   id: 'd1',
   source_file: 'oven.pdf',
   title: null,
-  category: 'oven',
+  categories: ['oven'],
+  appliance: null,
   languages: [],
   status: DocumentStatusEnum.PENDING,
   error: null,
@@ -111,11 +118,14 @@ describe('UploadForm (unit)', () => {
   });
 
   describe('fields', () => {
-    it('requires a category, limits its length and suggests the existing ones', () => {
+    it('requires a category, leaves room for as many as a manual may have and suggests the existing ones', () => {
       const { container } = render(<UploadForm categories={['hob', 'oven']} onUploaded={jest.fn()} processing={undefined} />);
 
-      expect(screen.getByLabelText(/Category/)).toBeRequired();
-      expect(screen.getByLabelText(/Category/)).toHaveAttribute('maxlength', '100');
+      expect(screen.getByLabelText(/Categories/)).toBeRequired();
+      expect(screen.getByLabelText(/Categories/)).toHaveAttribute(
+        'maxlength',
+        String((CHAT_CATEGORY_MAX_LENGTH + 2) * DOCUMENT_CATEGORIES_MAX)
+      );
       expect([...container.querySelectorAll('datalist option')].map(option => option.getAttribute('value'))).toEqual(['hob', 'oven']);
     });
 
@@ -138,16 +148,27 @@ describe('UploadForm (unit)', () => {
       const { container } = render(<UploadForm categories={[]} onUploaded={onUploaded} processing={undefined} />);
 
       await userEvent.upload(fileInput(container), pdf());
-      await userEvent.type(screen.getByLabelText(/Category/), '  oven  ');
+      await userEvent.type(screen.getByLabelText(/Categories/), '  oven  ');
       await userEvent.type(screen.getByLabelText('Title'), '   ');
       await userEvent.click(screen.getByRole('button', { name: 'Upload' }));
 
       expect(request).toHaveBeenCalledWith('documents', expect.objectContaining({ method: 'POST' }));
       expect((sentFormData().get('file') as File).name).toBe('oven.pdf');
-      expect(sentFormData().get('category')).toBe('oven');
+      expect(sentFormData().getAll('categories')).toEqual(['oven']);
       expect(sentFormData().has('title')).toBe(false);
       expect(sentFormData().has('languages')).toBe(false);
       expect(onUploaded).toHaveBeenCalledWith(UPLOADED);
+    });
+
+    it('sends the categories typed with commas as one field each, empty ones left out', async () => {
+      jest.mocked(request).mockResolvedValue(UPLOADED);
+      const { container } = render(<UploadForm categories={[]} onUploaded={jest.fn()} processing={undefined} />);
+
+      await userEvent.upload(fileInput(container), pdf());
+      await userEvent.type(screen.getByLabelText(/Categories/), ' oven,kitchen , , Electrolux');
+      await userEvent.click(screen.getByRole('button', { name: 'Upload' }));
+
+      expect(sentFormData().getAll('categories')).toEqual(['oven', 'kitchen', 'Electrolux']);
     });
 
     it('sends the title and the languages when they are filled', async () => {
@@ -155,7 +176,7 @@ describe('UploadForm (unit)', () => {
       const { container } = render(<UploadForm categories={[]} onUploaded={jest.fn()} processing={undefined} />);
 
       await userEvent.upload(fileInput(container), pdf());
-      await userEvent.type(screen.getByLabelText(/Category/), 'oven');
+      await userEvent.type(screen.getByLabelText(/Categories/), 'oven');
       await userEvent.type(screen.getByLabelText('Title'), ' Fictio KO60 ');
       await userEvent.type(screen.getByLabelText('Languages to keep'), 'uk,en');
       await userEvent.click(screen.getByRole('button', { name: 'Upload' }));
@@ -169,11 +190,11 @@ describe('UploadForm (unit)', () => {
       const { container } = render(<UploadForm categories={[]} onUploaded={jest.fn()} processing={undefined} />);
 
       await userEvent.upload(fileInput(container), pdf());
-      await userEvent.type(screen.getByLabelText(/Category/), 'oven');
+      await userEvent.type(screen.getByLabelText(/Categories/), 'oven');
       await userEvent.click(screen.getByRole('button', { name: 'Upload' }));
 
       expect(screen.getByText('oven.pdf')).toBeInTheDocument();
-      expect(screen.getByLabelText(/Category/)).toHaveValue('oven');
+      expect(screen.getByLabelText(/Categories/)).toHaveValue('oven');
     });
 
     it('shows why the API refused and keeps the fields for a retry', async () => {
@@ -183,12 +204,12 @@ describe('UploadForm (unit)', () => {
       const { container } = render(<UploadForm categories={[]} onUploaded={onUploaded} processing={undefined} />);
 
       await userEvent.upload(fileInput(container), pdf());
-      await userEvent.type(screen.getByLabelText(/Category/), 'oven');
+      await userEvent.type(screen.getByLabelText(/Categories/), 'oven');
       await userEvent.click(screen.getByRole('button', { name: 'Upload' }));
 
       expect(await screen.findByText('languages must be comma-separated ISO 639-1 codes')).toBeInTheDocument();
       expect(onUploaded).not.toHaveBeenCalled();
-      expect(screen.getByLabelText(/Category/)).toHaveValue('oven');
+      expect(screen.getByLabelText(/Categories/)).toHaveValue('oven');
       expect(screen.getByRole('button', { name: 'Upload' })).toBeEnabled();
     });
 
@@ -197,7 +218,7 @@ describe('UploadForm (unit)', () => {
       const { container } = render(<UploadForm categories={[]} onUploaded={jest.fn()} processing={undefined} />);
 
       await userEvent.upload(fileInput(container), pdf());
-      await userEvent.type(screen.getByLabelText(/Category/), 'oven');
+      await userEvent.type(screen.getByLabelText(/Categories/), 'oven');
       await userEvent.click(screen.getByRole('button', { name: 'Upload' }));
 
       expect(screen.getByRole('group')).toBeDisabled();
@@ -210,7 +231,7 @@ describe('UploadForm (unit)', () => {
       render(<UploadForm categories={[]} onUploaded={jest.fn()} processing={{ ...UPLOADED, title: 'Fictio KO60' }} />);
 
       expect(screen.getByRole('group')).toBeDisabled();
-      expect(screen.getByLabelText(/Category/)).toBeDisabled();
+      expect(screen.getByLabelText(/Categories/)).toBeDisabled();
       expect(screen.getByText(/Wait until “Fictio KO60” is processed/)).toBeInTheDocument();
     });
 

@@ -25,6 +25,12 @@ export const CHAT_CATEGORY_MAX_LENGTH = 100;
 export const DOCUMENT_CATEGORIES_MAX = 5;
 
 /**
+ * Separator of categories typed in one line ("oven, kitchen"); a category name never contains it,
+ * so a list in a form or on the command line always splits the same way
+ */
+export const DOCUMENT_CATEGORY_SEPARATOR = ',';
+
+/**
  * Longest email accepted: the limit of RFC 5321 for a forward path
  */
 export const AUTH_EMAIL_MAX_LENGTH = 254;

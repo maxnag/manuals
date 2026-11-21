@@ -29,11 +29,11 @@ export interface IIngestRequest {
   readonly workspaceId: string;
 
   /**
-   * Category; overrides the one declared in the document
+   * Categories, the main one first; override the one declared in the document
    *
-   * @var {string}
+   * @var {string[]}
    */
-  readonly category?: string;
+  readonly categories?: readonly string[];
 
   /**
    * Title; overrides the one found in the document

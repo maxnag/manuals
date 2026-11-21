@@ -10,7 +10,8 @@ const contextOf = (...files: string[]): ISource[] =>
     source_file: file,
     page: file.endsWith('.pdf') ? 12 : null,
     section: null,
-    category: 'oven',
+    categories: ['oven'],
+    appliance: null,
     language: 'en',
     score: 0.8
   }));

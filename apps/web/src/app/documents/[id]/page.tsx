@@ -88,7 +88,11 @@ const DocumentPage = (): ReactNode => {
               <h1 className="text-xl font-semibold wrap-anywhere">{document.title ?? document.source_file}</h1>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
                 <span className="wrap-anywhere">{document.source_file}</span>
-                <span className="rounded bg-zinc-100 px-1.5 py-0.5 dark:bg-zinc-800">{document.category}</span>
+                {document.categories.map(name => (
+                  <span key={name} className="rounded bg-zinc-100 px-1.5 py-0.5 dark:bg-zinc-800">
+                    {name}
+                  </span>
+                ))}
                 {document.languages.map(code => (
                   <LanguageBadge key={code} code={code} subject="Manual language" />
                 ))}

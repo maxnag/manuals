@@ -64,11 +64,10 @@ export class ChatService {
     const { analyzed, chunks, maxScore, guardrail } = await this.retrievalService.retrieve({
       workspaceId: query.workspaceId,
       question: query.question,
-      categories: query.category === undefined ? [] : [query.category],
+      categories: query.categories ?? [],
       providers
     });
-    const response =
-      guardrail === undefined ? await this.generate(analyzed, chunks, providers.chat, query.category) : this.notFound(analyzed, guardrail);
+    const response = guardrail === undefined ? await this.generate(analyzed, chunks, providers.chat) : this.notFound(analyzed, guardrail);
 
     this.logger.log({
       message: 'Question answered',
@@ -91,15 +90,13 @@ export class ChatService {
    * @param {IAnalyzedQuery} analyzed
    * @param {IRankedChunk[]} chunks
    * @param {IChatProvider[]} chatProviders Chain of the workspace
-   * @param {string | undefined} category
    *
    * @returns {Promise<IChatResponse>}
    */
   private async generate(
     analyzed: IAnalyzedQuery,
     chunks: readonly IRankedChunk[],
-    chatProviders: readonly IChatProvider[],
-    category?: string
+    chatProviders: readonly IChatProvider[]
   ): Promise<IChatResponse> {
     const result = await this.fallbackChatService.generate(chatProviders, {
       system: this.prompt,
@@ -118,12 +115,11 @@ export class ChatService {
     };
 
     if (isNotFound(result.text, notFoundAnswer(analyzed.language))) {
-      return { ...common, answer: result.text, category: category ?? null, sources: [], guardrail: GuardrailCodeEnum.NOT_IN_CONTEXT };
+      return { ...common, answer: result.text, sources: [], guardrail: GuardrailCodeEnum.NOT_IN_CONTEXT };
     }
 
     const { text, cited, invalid } = renderCitations(result.text, chunks);
     const unsupportedCodes = findUnsupportedCodes(result.text, chunks);
-    const citedCategories = [...new Set(cited.map(chunk => chunk.category))];
 
     if (invalid.length > 0 || unsupportedCodes.length > 0) {
       this.logger.warn({
@@ -136,7 +132,6 @@ export class ChatService {
     return {
       ...common,
       answer: text,
-      category: category ?? (citedCategories.length === 1 ? (citedCategories[0] ?? null) : null),
       sources: cited.map(toSource),
       ...(invalid.length > 0 || unsupportedCodes.length > 0 ? { guardrail: GuardrailCodeEnum.HALLUCINATION_SUSPECTED } : {})
     };
@@ -154,7 +149,6 @@ export class ChatService {
     return {
       answer: notFoundAnswer(analyzed.language),
       answer_language: analyzed.language,
-      category: null,
       sources: [],
       used_chunks: [],
       provider: null,

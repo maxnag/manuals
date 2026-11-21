@@ -40,6 +40,7 @@ import type { Response } from 'express';
 import { DOCUMENT_UPLOAD_MAX_BYTES, IDocument } from '@manuals/shared';
 
 import { DOCUMENT_FILE_CONTENT_TYPE } from '../../../constants';
+import { categoryList } from '../../../helpers/category.helper';
 import { RequestId } from '../../session/decorators/request-id.decorator';
 import { WorkspaceId } from '../../session/decorators/workspace-id.decorator';
 import { WorkspaceGuard } from '../../session/guards/workspace.guard';
@@ -102,7 +103,12 @@ export class DocumentsController {
     @WorkspaceId() workspaceId: string,
     @RequestId() requestId: string | undefined
   ): Promise<IDocument> {
-    return this.documentsService.upload(workspaceId, file, body, requestId);
+    return this.documentsService.upload(
+      workspaceId,
+      file,
+      { categories: categoryList(body.categories), title: body.title, languages: body.languages },
+      requestId
+    );
   }
 
   /**

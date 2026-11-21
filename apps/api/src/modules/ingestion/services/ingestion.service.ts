@@ -10,6 +10,7 @@ import { countTokens } from '../../../helpers/token.helper';
 import { EnvType } from '../../config/helpers/env.helper';
 import { LanguageDetectorService } from '../../language/services/language-detector.service';
 import { ProviderKeyRejectedError } from '../../providers/errors/provider-key-rejected.error';
+import type { IChatProvider } from '../../providers/interfaces/chat-provider.interface';
 import type { IEmbeddingProvider } from '../../providers/interfaces/embedding-provider.interface';
 import { ModelRepository } from '../../providers/repositories/model.repository';
 import { WorkspaceProvidersService } from '../../providers/services/workspace-providers.service';
@@ -24,6 +25,7 @@ import { IIngestReport, IIngestRequest } from '../interfaces/ingest.interface';
 import { IParsedDocument } from '../interfaces/parsed-document.interface';
 import { ITextBlock } from '../interfaces/text-block.interface';
 import { DocumentRepository } from '../repositories/document.repository';
+import { ApplianceClassifierService } from './appliance-classifier.service';
 import { MarkdownParserService } from './markdown-parser.service';
 import { PDFParserService } from './p-d-f-parser.service';
 
@@ -77,6 +79,13 @@ interface IEmbeddingTarget {
    * @var {IEmbeddingProvider}
    */
   readonly provider: IEmbeddingProvider;
+
+  /**
+   * Chat chain of the workspace, which names the kind of product
+   *
+   * @var {IChatProvider[]}
+   */
+  readonly chat: readonly IChatProvider[];
 }
 
 /**
@@ -110,11 +119,11 @@ interface IChunkedDocument {
   readonly title: string;
 
   /**
-   * Category of the document
+   * Categories of the document, the main one first
    *
-   * @var {string}
+   * @var {string[]}
    */
-  readonly category: string;
+  readonly categories: readonly string[];
 
   /**
    * Number of pages; null for formats without pages
@@ -174,6 +183,7 @@ export class IngestionService {
    * @param {PDFParserService} pdfParserService
    * @param {MarkdownParserService} markdownParserService
    * @param {LanguageDetectorService} languageDetectorService
+   * @param {ApplianceClassifierService} applianceClassifierService
    * @param {DocumentRepository} documentRepository
    * @param {ModelRepository} modelRepository
    * @param {WorkspaceProvidersService} workspaceProvidersService
@@ -183,6 +193,7 @@ export class IngestionService {
     private readonly pdfParserService: PDFParserService,
     private readonly markdownParserService: MarkdownParserService,
     private readonly languageDetectorService: LanguageDetectorService,
+    private readonly applianceClassifierService: ApplianceClassifierService,
     private readonly documentRepository: DocumentRepository,
     private readonly modelRepository: ModelRepository,
     private readonly workspaceProvidersService: WorkspaceProvidersService,
@@ -279,13 +290,20 @@ export class IngestionService {
 
     const document = await this.chunk(request);
     const { drafts } = document;
-    const inputs = this.embeddingInputs(document);
     const state = request.force ? null : await this.documentRepository.findState(workspaceId, sourceFile, target.modelId);
+    const appliance = await this.applianceOf(document, state, fileHash, target.chat);
+    const inputs = this.embeddingInputs(document, appliance);
 
     if (state !== null && this.isSameVersion(state, fileHash, inputs)) {
       if (state.status !== DocumentStatusEnum.READY) {
         await this.documentRepository.updateStatus(workspaceId, state.id, DocumentStatusEnum.READY);
       }
+
+      if (state.appliance !== appliance) {
+        await this.documentRepository.updateAppliance(workspaceId, state.id, appliance);
+      }
+
+      await this.documentRepository.replaceCategories(workspaceId, state.id, document.categories);
 
       return this.report(sourceFile, IngestOutcomeEnum.UNCHANGED, drafts, startedAt, { note: 'same chunks already embedded' });
     }
@@ -296,7 +314,8 @@ export class IngestionService {
       workspaceId,
       sourceFile,
       title: document.title,
-      categories: [document.category],
+      categories: document.categories,
+      appliance,
       languages: this.languagesOf(drafts),
       fileHash,
       pageCount: document.pageCount,
@@ -322,9 +341,10 @@ export class IngestionService {
    */
   private async chunk(request: IIngestRequest): Promise<IChunkedDocument> {
     const { parsed, blocks } = await this.parse(request.content, request.sourceFile);
-    const category = request.category ?? parsed.metadata.category;
+    const declared = parsed.metadata.category === undefined ? [] : [parsed.metadata.category];
+    const categories = request.categories?.length ? request.categories : declared;
 
-    if (!category) {
+    if (categories.length === 0) {
       throw new IngestionRejectedError('category is unknown: give one, or declare "category" in the frontmatter of the file');
     }
 
@@ -337,7 +357,7 @@ export class IngestionService {
 
     return {
       title: request.title ?? parsed.metadata.title ?? path.parse(request.sourceFile).name,
-      category,
+      categories,
       pageCount: parsed.pageCount,
       drafts
     };
@@ -422,10 +442,10 @@ export class IngestionService {
    * @returns {Promise<IEmbeddingTarget>}
    */
   private async embeddingTarget(workspaceId: string): Promise<IEmbeddingTarget> {
-    const { embedding } = await this.workspaceProvidersService.forWorkspace(workspaceId);
+    const { embedding, chat } = await this.workspaceProvidersService.forWorkspace(workspaceId);
     const modelId = await this.modelRepository.ensureEmbeddingModel(embedding.provider, embedding.model, embedding.dims);
 
-    return { modelId, provider: embedding };
+    return { modelId, provider: embedding, chat };
   }
 
   /**
@@ -461,16 +481,45 @@ export class IngestionService {
   }
 
   /**
-   * Text sent to the embedding model for every chunk: a short context header (document, section) and the chunk.
-   * The header lets a chunk that only says "press Stop for 5 s" still match "how to reset the oven"
+   * Kind of product of the document: the one named for this very file when it was indexed before, so indexing it
+   * again (another embedding model, a retry) changes no hash; otherwise named by the chat model now
    *
    * @param {IChunkedDocument} document
+   * @param {IDocumentState | null} state
+   * @param {string} fileHash
+   * @param {IChatProvider[]} chatProviders
+   *
+   * @returns {Promise<string | null>}
+   */
+  private async applianceOf(
+    document: IChunkedDocument,
+    state: IDocumentState | null,
+    fileHash: string,
+    chatProviders: readonly IChatProvider[]
+  ): Promise<string | null> {
+    if (state !== null && state.file_hash === fileHash && state.appliance !== null) {
+      return state.appliance;
+    }
+
+    return this.applianceClassifierService.classify(document.title, document.drafts.map(draft => draft.content).join('\n'), chatProviders);
+  }
+
+  /**
+   * Text sent to the embedding model for every chunk: a short context header (document, kind of product, section) and
+   * the chunk. The header lets a chunk that only says "press Stop for 5 s" still match "how to reset the oven", even
+   * when the title is only a model code. The categories of the user never go in: they only filter, and a tag shared
+   * by many manuals would pull them closer together and blur them in the search
+   *
+   * @param {IChunkedDocument} document
+   * @param {string | null} appliance
    *
    * @returns {IChunkInput[]}
    */
-  private embeddingInputs(document: IChunkedDocument): IChunkInput[] {
+  private embeddingInputs(document: IChunkedDocument, appliance: string | null): IChunkInput[] {
+    const subject = appliance === null ? document.title : `${document.title} (${appliance})`;
+
     return document.drafts.map(draft => {
-      const input = `Document: ${document.title} (${document.category})\nSection: ${draft.section ?? '—'}\n\n${draft.content}`;
+      const input = `Document: ${subject}\nSection: ${draft.section ?? '—'}\n\n${draft.content}`;
 
       return { draft, input, contentHash: sha256(input) };
     });

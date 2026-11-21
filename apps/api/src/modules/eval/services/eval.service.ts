@@ -80,12 +80,16 @@ export class EvalService {
    * @returns {Promise<IEvalCaseResult>}
    */
   async evaluate(evalCase: IEvalCase, options: IEvalOptions): Promise<IEvalCaseResult> {
-    const query: IChatQuery = { workspaceId: options.workspaceId, question: evalCase.question, category: evalCase.category };
+    const query: IChatQuery = {
+      workspaceId: options.workspaceId,
+      question: evalCase.question,
+      categories: evalCase.category === undefined ? [] : [evalCase.category]
+    };
     const providers = await this.workspaceProvidersService.forWorkspace(options.workspaceId);
     const { analyzed, chunks, maxScore } = await this.retrievalService.find({
       workspaceId: query.workspaceId,
       question: query.question,
-      categories: query.category === undefined ? [] : [query.category],
+      categories: query.categories,
       providers
     });
     const retrieval = {

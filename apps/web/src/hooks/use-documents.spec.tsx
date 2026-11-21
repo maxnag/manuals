@@ -23,7 +23,8 @@ const doc = (overrides: Partial<IDocument> = {}): IDocument => ({
   id: 'd1',
   source_file: 'oven.pdf',
   title: 'Fictio KO60',
-  category: 'oven',
+  categories: ['oven'],
+  appliance: null,
   languages: ['en'],
   status: DocumentStatusEnum.READY,
   error: null,
@@ -75,7 +76,7 @@ describe('useDocuments (unit)', () => {
   });
 
   it('gives the list, its categories once each and sorted, and nothing in progress', async () => {
-    api.documents = [doc({ id: 'a', category: 'oven' }), doc({ id: 'b', category: 'hob' }), doc({ id: 'c', category: 'oven' })];
+    api.documents = [doc({ id: 'a', categories: ['oven'] }), doc({ id: 'b', categories: ['hob'] }), doc({ id: 'c', categories: ['oven'] })];
     const { result } = await renderDocuments();
 
     expect(result.current.documents).toHaveLength(3);

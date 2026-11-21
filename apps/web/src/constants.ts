@@ -193,6 +193,12 @@ export const PDF_CURRENT_PAGE_LINE = 0.3;
 export const CHAT_HISTORY_STORAGE_PREFIX = 'manuals:chat:';
 
 /**
+ * Version of the stored chat history, part of its key: a history written in another shape (e.g. before a source had a
+ * list of categories) is never read back, and clearing by CHAT_HISTORY_STORAGE_PREFIX still removes it
+ */
+export const CHAT_HISTORY_FORMAT_VERSION = 2;
+
+/**
  * Exchanges the chat history keeps, the newest: each carries the text of its fragments, and sessionStorage holds about 5 MB
  */
 export const CHAT_HISTORY_MAX_EXCHANGES = 20;

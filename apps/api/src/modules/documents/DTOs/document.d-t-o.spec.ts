@@ -1,7 +1,7 @@
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 
-import { CHAT_CATEGORY_MAX_LENGTH, DOCUMENT_SOURCE_FILE_MAX_LENGTH } from '@manuals/shared';
+import { CHAT_CATEGORY_MAX_LENGTH, DOCUMENT_CATEGORIES_MAX, DOCUMENT_SOURCE_FILE_MAX_LENGTH } from '@manuals/shared';
 
 import { DocumentFileQueryDTO, DocumentUploadDTO } from './document.d-t-o';
 
@@ -23,28 +23,43 @@ describe('document DTOs (unit)', () => {
   });
 
   describe('DocumentUploadDTO', () => {
-    it('accepts a category alone and with a title and languages', async () => {
-      await expect(invalidPropertiesOf(DocumentUploadDTO, { category: 'oven' })).resolves.toEqual([]);
-      await expect(invalidPropertiesOf(DocumentUploadDTO, { category: 'oven', title: 'Fictio', languages: 'en,uk' })).resolves.toEqual([]);
+    it.each([
+      ['one category, sent as a single form field', { categories: 'oven' }],
+      ['several categories, sent as a repeated field', { categories: ['oven', 'kitchen'] }],
+      ['a category with a title and languages', { categories: 'oven', title: 'Fictio', languages: 'en,uk' }],
+      [
+        'as many categories as a manual may have',
+        { categories: Array.from({ length: DOCUMENT_CATEGORIES_MAX }, (_, index) => `c${index}`) }
+      ]
+    ])('accepts %s', async (_case, plain) => {
+      await expect(invalidPropertiesOf(DocumentUploadDTO, plain)).resolves.toEqual([]);
     });
 
     it.each([
-      ['no category', {}, ['category']],
-      ['an empty category', { category: '' }, ['category']],
-      ['a category over the limit', { category: 'c'.repeat(CHAT_CATEGORY_MAX_LENGTH + 1) }, ['category']],
-      ['an empty title', { category: 'oven', title: '' }, ['title']],
-      ['a title over the limit', { category: 'oven', title: 't'.repeat(DOCUMENT_SOURCE_FILE_MAX_LENGTH + 1) }, ['title']],
-      ['languages that are not ISO 639-1 codes', { category: 'oven', languages: 'eng' }, ['languages']],
-      ['languages with spaces', { category: 'oven', languages: 'en, uk' }, ['languages']],
-      ['upper-case languages', { category: 'oven', languages: 'EN' }, ['languages']]
+      ['no categories', {}, ['categories']],
+      ['an empty list', { categories: [] }, ['categories']],
+      ['an empty category', { categories: '' }, ['categories']],
+      ['a category of spaces only', { categories: ['oven', '   '] }, ['categories']],
+      ['a category with a comma, i.e. several typed as one', { categories: 'oven, kitchen' }, ['categories']],
+      ['a category over the limit', { categories: 'c'.repeat(CHAT_CATEGORY_MAX_LENGTH + 1) }, ['categories']],
+      [
+        'more categories than a manual may have',
+        { categories: Array.from({ length: DOCUMENT_CATEGORIES_MAX + 1 }, (_, index) => `c${index}`) },
+        ['categories']
+      ],
+      ['an empty title', { categories: 'oven', title: '' }, ['title']],
+      ['a title over the limit', { categories: 'oven', title: 't'.repeat(DOCUMENT_SOURCE_FILE_MAX_LENGTH + 1) }, ['title']],
+      ['languages that are not ISO 639-1 codes', { categories: 'oven', languages: 'eng' }, ['languages']],
+      ['languages with spaces', { categories: 'oven', languages: 'en, uk' }, ['languages']],
+      ['upper-case languages', { categories: 'oven', languages: 'EN' }, ['languages']]
     ])('refuses %s', async (_case, plain, expected) => {
       await expect(invalidPropertiesOf(DocumentUploadDTO, plain)).resolves.toEqual(expected);
     });
 
-    it('accepts the longest category and title', async () => {
+    it('accepts the longest category and title, the category with spaces around it', async () => {
       await expect(
         invalidPropertiesOf(DocumentUploadDTO, {
-          category: 'c'.repeat(CHAT_CATEGORY_MAX_LENGTH),
+          categories: ` ${'c'.repeat(CHAT_CATEGORY_MAX_LENGTH)} `,
           title: 't'.repeat(DOCUMENT_SOURCE_FILE_MAX_LENGTH)
         })
       ).resolves.toEqual([]);

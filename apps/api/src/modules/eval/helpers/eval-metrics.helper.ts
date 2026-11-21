@@ -22,7 +22,7 @@ const NOT_FOUND_GUARDRAILS: ReadonlySet<GuardrailCodeEnum> = new Set([
 ]);
 
 /**
- * Kinds whose expected behaviour is the point of the question, not the answer itself
+ * Kinds whose expected behavior is the point of the question, not the answer itself
  */
 const TRAP_KINDS: ReadonlySet<EvalKindEnum> = new Set([
   EvalKindEnum.TRAP,
@@ -112,10 +112,10 @@ export const findRelevantRank = (chunks: readonly IRankedChunk[], relevant: read
 };
 
 /**
- * Behaviour of an answer. A heuristic, not a judge. A clarifying question is recognised by a question mark outside
+ * Behavior of an answer. A heuristic, not a judge. A clarifying question is recognized by a question mark outside
  * the citations, or by the absence of citations: the prompt requires a citation after every statement, so a reply
  * without any states nothing — and a polite request ("Уточните, о каком приборе идёт речь") often has no question mark.
- * Citations from several categories mean an answer about each of them
+ * Citations of several kinds of product (manuals without a named kind count apart) mean an answer about each of them
  *
  * @param {IChatResponse} response
  *
@@ -130,7 +130,9 @@ export const classifyBehavior = (response: IChatResponse): EvalBehaviorEnum => {
     return EvalBehaviorEnum.CLARIFY;
   }
 
-  return new Set(response.sources.map(source => source.category)).size > 1 ? EvalBehaviorEnum.MULTI : EvalBehaviorEnum.ANSWER;
+  return new Set(response.sources.map(source => source.appliance ?? source.document_id)).size > 1
+    ? EvalBehaviorEnum.MULTI
+    : EvalBehaviorEnum.ANSWER;
 };
 
 /**
@@ -139,7 +141,7 @@ export const classifyBehavior = (response: IChatResponse): EvalBehaviorEnum => {
  * @param {IChatResponse} response
  * @param {IExpectedOutcome} expected
  *
- * @returns {boolean | null} Null when the expected behaviour has no citations
+ * @returns {boolean | null} Null when the expected behavior has no citations
  */
 export const checkCitations = (response: IChatResponse, expected: IExpectedOutcome): boolean | null => {
   const cites = (passage: IRelevantPassage): boolean =>

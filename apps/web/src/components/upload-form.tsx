@@ -2,7 +2,13 @@
 
 import type { ReactNode } from 'react';
 
-import { CHAT_CATEGORY_MAX_LENGTH, DOCUMENT_SOURCE_FILE_MAX_LENGTH, DOCUMENT_UPLOAD_MAX_BYTES, type IDocument } from '@manuals/shared';
+import {
+  CHAT_CATEGORY_MAX_LENGTH,
+  DOCUMENT_CATEGORIES_MAX,
+  DOCUMENT_SOURCE_FILE_MAX_LENGTH,
+  DOCUMENT_UPLOAD_MAX_BYTES,
+  type IDocument
+} from '@manuals/shared';
 
 import { UPLOAD_BYTES_IN_MB, UPLOAD_LANGUAGES_PATTERN } from '../constants';
 import { useUploadForm } from '../hooks/use-upload-form';
@@ -79,14 +85,14 @@ export const UploadForm = ({ categories, onUploaded, processing, blocked = false
 
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="text-sm">
-            <span className="mb-1 block text-zinc-600 dark:text-zinc-400">Category *</span>
+            <span className="mb-1 block text-zinc-600 dark:text-zinc-400">Categories * (comma-separated)</span>
             <input
               required
               list="upload-categories"
-              maxLength={CHAT_CATEGORY_MAX_LENGTH}
+              maxLength={(CHAT_CATEGORY_MAX_LENGTH + 2) * DOCUMENT_CATEGORIES_MAX}
               value={values.category}
               onChange={event => change('category', event.target.value)}
-              placeholder="e.g. washing_machine"
+              placeholder="e.g. oven, kitchen"
               className="w-full rounded border border-zinc-300 bg-transparent px-2 py-1.5 disabled:opacity-50 dark:border-zinc-700"
             />
             <datalist id="upload-categories">

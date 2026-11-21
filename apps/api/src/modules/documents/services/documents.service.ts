@@ -70,7 +70,7 @@ export class DocumentsService {
    * @param {IDocumentUpload} upload
    * @param {string} requestId Id of the upload request; the processing logs it
    *
-   * @throws {BadRequestException} If there is no file or it is not a PDF
+   * @throws {BadRequestException} If there is no file, or it is not a PDF
    * @throws {ConflictException} If the workspace has no API key and may not use the providers of the server: refused
    * before anything is stored, rather than queued to fail; or if no free name is found for the file
    * @throws {ServiceUnavailableException} If the file cannot be stored or queued
@@ -106,7 +106,7 @@ export class DocumentsService {
       workspaceId,
       sourceFile: uploadFileName(file.originalname),
       title: upload.title ?? null,
-      categories: [upload.category],
+      categories: upload.categories,
       fileHash
     });
 
@@ -138,7 +138,7 @@ export class DocumentsService {
 
   /**
    * The stored file of a document of the workspace, whole or one byte range of it, in any processing state: a document
-   * being reindexed stays readable. The entity tag is the file hash, so a new version under the same id is a new tag
+   * being reindex stays readable. The entity tag is the file hash, so a new version under the same id is a new tag
    *
    * @param {string} workspaceId
    * @param {string} documentId

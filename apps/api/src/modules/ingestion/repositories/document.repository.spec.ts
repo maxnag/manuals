@@ -180,6 +180,16 @@ describe('DocumentRepository (unit)', () => {
     expect(querySpy).toHaveBeenCalledWith(expect.stringContaining('DISTINCT workspace_id'), [DocumentStatusEnum.PENDING]);
   });
 
+  it('stores the kind of product of a document of the workspace', async () => {
+    await repository.updateAppliance(WORKSPACE_ID, DOCUMENT_ID, 'oven');
+
+    expect(querySpy).toHaveBeenCalledWith('UPDATE documents SET appliance = $3 WHERE workspace_id = $1 AND id = $2', [
+      WORKSPACE_ID,
+      DOCUMENT_ID,
+      'oven'
+    ]);
+  });
+
   it('lists the file names of the workspace that start with the prefix', async () => {
     querySpy.mockResolvedValue(result([{ source_file: 'oven.pdf' }, { source_file: 'oven (1).pdf' }]));
 
@@ -267,8 +277,12 @@ describe('DocumentRepository (unit)', () => {
         documentRows = [{ ...documentRow, status: DocumentStatusEnum.PENDING }];
       });
 
-      it('creates a pending document under the first category as the workspace spells it, never touching one of the same name', async () => {
-        await expect(repository.createPending(pending)).resolves.toEqual({ ...document, status: DocumentStatusEnum.PENDING });
+      it('creates a pending document with the categories just linked, as the workspace spells them, never touching one of the same name', async () => {
+        await expect(repository.createPending(pending)).resolves.toEqual({
+          ...document,
+          status: DocumentStatusEnum.PENDING,
+          categories: ['TV', 'kitchen']
+        });
         expect(callOf('INSERT INTO documents')).toEqual([
           expect.stringContaining('ON CONFLICT (workspace_id, source_file) DO NOTHING'),
           [WORKSPACE_ID, 'oven.pdf', null, 'TV', 'h', DocumentStatusEnum.PENDING]
@@ -294,7 +308,23 @@ describe('DocumentRepository (unit)', () => {
         documentRows = [];
 
         await expect(repository.createPending(pending)).resolves.toBeNull();
-        expect(callOf('document_categories')).toBeUndefined();
+        expect(callOf('INSERT INTO document_categories')).toBeUndefined();
+        expect(callOf('DELETE FROM document_categories')).toBeUndefined();
+      });
+    });
+
+    describe('replaceCategories', () => {
+      it('makes the categories, in their order, the only ones of the document and keeps the first in the old column', async () => {
+        await repository.replaceCategories(WORKSPACE_ID, DOCUMENT_ID, ['tv', 'kitchen']);
+
+        expect(callOf('INSERT INTO categories')?.[1]).toEqual([WORKSPACE_ID, ['tv', 'kitchen']]);
+        expect(callOf('UPDATE documents SET category')).toEqual([
+          'UPDATE documents SET category = $3 WHERE workspace_id = $1 AND id = $2',
+          [WORKSPACE_ID, DOCUMENT_ID, 'TV']
+        ]);
+        expect(callOf('DELETE FROM document_categories')?.[1]).toEqual([WORKSPACE_ID, DOCUMENT_ID]);
+        expect(callOf('INSERT INTO document_categories')?.[1]).toEqual([WORKSPACE_ID, DOCUMENT_ID, ['7', '8']]);
+        expect(callOf('chunks')).toBeUndefined();
       });
     });
 
@@ -304,6 +334,7 @@ describe('DocumentRepository (unit)', () => {
         sourceFile: 'oven.pdf',
         title: 'Fictio KO60',
         categories: ['tv', 'kitchen'],
+        appliance: 'oven',
         languages: ['en', 'uk'],
         fileHash: 'h',
         pageCount: 12,
@@ -322,7 +353,7 @@ describe('DocumentRepository (unit)', () => {
         expect(clientQuerySpy.mock.calls[0]).toEqual([expect.stringContaining('e.model_id <> $3'), [WORKSPACE_ID, 'oven.pdf', 3]]);
       });
 
-      it('upserts the document as ready with its languages, under its first category as the workspace spells it, and clears an old error', async () => {
+      it('upserts the document as ready with its languages and kind of product, its first category as the workspace spells it, and clears an old error', async () => {
         await repository.replace(replacement);
 
         expect(String(callOf('INSERT INTO documents')?.[0])).toContain('error = NULL');
@@ -334,7 +365,8 @@ describe('DocumentRepository (unit)', () => {
           ['en', 'uk'],
           'h',
           12,
-          DocumentStatusEnum.READY
+          DocumentStatusEnum.READY,
+          'oven'
         ]);
       });
 

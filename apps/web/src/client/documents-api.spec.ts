@@ -46,10 +46,10 @@ describe('documents-api (unit)', () => {
 
       jest.mocked(request).mockResolvedValue(accepted);
 
-      await expect(uploadDocument(FILE, { category: 'oven', title: 'Fictio KO60', languages: 'uk,en' })).resolves.toEqual(accepted);
+      await expect(uploadDocument(FILE, { categories: ['oven'], title: 'Fictio KO60', languages: 'uk,en' })).resolves.toEqual(accepted);
       expect(request).toHaveBeenCalledWith('documents', expect.objectContaining({ method: 'POST' }));
       expect((sentFormData().get('file') as File).name).toBe('oven.pdf');
-      expect(sentFormData().get('category')).toBe('oven');
+      expect(sentFormData().getAll('categories')).toEqual(['oven']);
       expect(sentFormData().get('title')).toBe('Fictio KO60');
       expect(sentFormData().get('languages')).toBe('uk,en');
     });
@@ -57,20 +57,28 @@ describe('documents-api (unit)', () => {
     it('leaves out empty and missing optional fields, so the API applies its defaults', async () => {
       jest.mocked(request).mockResolvedValue({ id: 'd1' });
 
-      await uploadDocument(FILE, { category: 'oven', title: '', languages: '' });
-      await uploadDocument(FILE, { category: 'oven' });
+      await uploadDocument(FILE, { categories: ['oven'], title: '', languages: '' });
+      await uploadDocument(FILE, { categories: ['oven'] });
 
       for (const index of [0, 1]) {
         expect(sentFormData(index).has('title')).toBe(false);
         expect(sentFormData(index).has('languages')).toBe(false);
-        expect(sentFormData(index).get('category')).toBe('oven');
+        expect(sentFormData(index).getAll('categories')).toEqual(['oven']);
       }
+    });
+
+    it('sends every category as its own field, in order', async () => {
+      jest.mocked(request).mockResolvedValue({ id: 'd1' });
+
+      await uploadDocument(FILE, { categories: ['oven', 'kitchen'] });
+
+      expect(sentFormData().getAll('categories')).toEqual(['oven', 'kitchen']);
     });
 
     it('does not set a content type: the browser adds the multipart boundary', async () => {
       jest.mocked(request).mockResolvedValue({ id: 'd1' });
 
-      await uploadDocument(FILE, { category: 'oven' });
+      await uploadDocument(FILE, { categories: ['oven'] });
 
       expect(jest.mocked(request).mock.calls[0]?.[1]).not.toHaveProperty('headers');
     });
