@@ -6,6 +6,11 @@ import { DocumentFormatEnum, REQUEST_ID_HEADER } from '@manuals/shared';
 export const API_URL_DEFAULT = 'http://localhost:3001';
 
 /**
+ * Path of the health check of the API, under API_PATH_PREFIX
+ */
+export const API_HEALTH_PATH = 'health';
+
+/**
  * Global prefix of every API route
  */
 export const API_PATH_PREFIX = '/api';
@@ -64,7 +69,8 @@ export const AUTH_OPEN_PATHS: ReadonlySet<string> = new Set([AUTH_RESET_PASSWORD
 export const AUTH_REFRESH_AFTER_SHARE = 0.5;
 
 /**
- * API resources the browser may reach through the BFF; auth has its own routes that set the cookie, health stays server-side
+ * API resources the browser may reach through the BFF; auth has its own routes that set the cookie, health its own route
+ * that leaves out the checks
  */
 export const BFF_RESOURCES: ReadonlySet<string> = new Set(['documents', 'chat', 'categories', 'settings']);
 

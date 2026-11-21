@@ -285,7 +285,7 @@ describe('DocumentRepository (unit)', () => {
         });
         expect(callOf('INSERT INTO documents')).toEqual([
           expect.stringContaining('ON CONFLICT (workspace_id, source_file) DO NOTHING'),
-          [WORKSPACE_ID, 'oven.pdf', null, 'TV', 'h', DocumentStatusEnum.PENDING]
+          [WORKSPACE_ID, 'oven.pdf', null, 'h', DocumentStatusEnum.PENDING]
         ]);
       });
 
@@ -314,13 +314,13 @@ describe('DocumentRepository (unit)', () => {
     });
 
     describe('replaceCategories', () => {
-      it('makes the categories, in their order, the only ones of the document and keeps the first in the old column', async () => {
+      it('makes the categories, in their order, the only ones of the document and marks it updated', async () => {
         await repository.replaceCategories(WORKSPACE_ID, DOCUMENT_ID, ['tv', 'kitchen']);
 
         expect(callOf('INSERT INTO categories')?.[1]).toEqual([WORKSPACE_ID, ['tv', 'kitchen']]);
-        expect(callOf('UPDATE documents SET category')).toEqual([
-          'UPDATE documents SET category = $3, updated_at = now() WHERE workspace_id = $1 AND id = $2',
-          [WORKSPACE_ID, DOCUMENT_ID, 'TV']
+        expect(callOf('UPDATE documents SET updated_at')).toEqual([
+          'UPDATE documents SET updated_at = now() WHERE workspace_id = $1 AND id = $2',
+          [WORKSPACE_ID, DOCUMENT_ID]
         ]);
         expect(callOf('DELETE FROM document_categories')?.[1]).toEqual([WORKSPACE_ID, DOCUMENT_ID]);
         expect(callOf('INSERT INTO document_categories')?.[1]).toEqual([WORKSPACE_ID, DOCUMENT_ID, ['7', '8']]);
@@ -353,7 +353,7 @@ describe('DocumentRepository (unit)', () => {
           'SELECT status FROM documents WHERE workspace_id = $1 AND id = $2 FOR UPDATE',
           [WORKSPACE_ID, DOCUMENT_ID]
         ]);
-        expect(callOf('UPDATE documents SET category')?.[1]).toEqual([WORKSPACE_ID, DOCUMENT_ID, 'TV']);
+        expect(callOf('UPDATE documents SET updated_at')?.[1]).toEqual([WORKSPACE_ID, DOCUMENT_ID]);
         expect(callOf('INSERT INTO document_categories')?.[1]).toEqual([WORKSPACE_ID, DOCUMENT_ID, ['7', '8']]);
         expect(callOf('chunks')).toBeUndefined();
       });
@@ -405,7 +405,7 @@ describe('DocumentRepository (unit)', () => {
         expect(clientQuerySpy.mock.calls[0]).toEqual([expect.stringContaining('e.model_id <> $3'), [WORKSPACE_ID, 'oven.pdf', 3]]);
       });
 
-      it('upserts the document as ready with its languages and kind of product, its first category as the workspace spells it, and clears an old error', async () => {
+      it('upserts the document as ready with its languages and kind of product, and clears an old error', async () => {
         await repository.replace(replacement);
 
         expect(String(callOf('INSERT INTO documents')?.[0])).toContain('error = NULL');
@@ -413,7 +413,6 @@ describe('DocumentRepository (unit)', () => {
           WORKSPACE_ID,
           'oven.pdf',
           'Fictio KO60',
-          'TV',
           ['en', 'uk'],
           'h',
           12,

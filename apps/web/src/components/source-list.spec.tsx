@@ -46,10 +46,10 @@ describe('SourceList (unit)', () => {
     expect(screen.getByText('oven')).toHaveAttribute('title', 'Category of the manual');
   });
 
-  it('leaves out the categories the question was asked within, whatever their case', () => {
+  it('marks the categories the question was asked within, whatever their case, and keeps the others', () => {
     render(<SourceList sources={[source({ categories: ['Kitchen', 'oven'] })]} askedWithin={['kitchen']} />);
 
-    expect(screen.queryByText('Kitchen')).not.toBeInTheDocument();
-    expect(screen.getByText('oven')).toBeInTheDocument();
+    expect(screen.getByTitle('Category of the manual the question was asked within')).toHaveTextContent('✓ Kitchen');
+    expect(screen.getByTitle('Category of the manual')).toHaveTextContent(/^oven$/);
   });
 });
