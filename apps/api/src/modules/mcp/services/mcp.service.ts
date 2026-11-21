@@ -3,9 +3,10 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { z } from 'zod';
 
-import { CHAT_CATEGORY_MAX_LENGTH, CHAT_QUESTION_MAX_LENGTH, GuardrailCodeEnum } from '@manuals/shared';
+import { CHAT_QUESTION_MAX_LENGTH, GuardrailCodeEnum } from '@manuals/shared';
 
 import { APP_VERSION, MCP_SERVER_NAME, MCP_TOOL_CATEGORIES, MCP_TOOL_SEARCH } from '../../../constants';
+import { CATEGORY_LIST_SCHEMA } from '../../../helpers/category.helper';
 import { EnvType } from '../../config/helpers/env.helper';
 import { WorkspaceProvidersService } from '../../providers/services/workspace-providers.service';
 import { IRankedChunk } from '../../search/interfaces/search.interface';
@@ -25,8 +26,10 @@ If "results" is empty, the manuals do not cover the question — "guardrail" say
 /**
  * Description of the categories tool
  */
-const CATEGORIES_DESCRIPTION = `Lists the categories of the uploaded manuals (e.g. "oven", "washing_machine") with the number of documents in each.
-Call it to get the exact value of the "category" parameter of ${MCP_TOOL_SEARCH}.`;
+const CATEGORIES_DESCRIPTION = `Lists the categories of the uploaded manuals (e.g. "oven", "kitchen") with the number of documents and their languages.
+A manual has one or more categories. Call it to get the exact values of the "categories" parameter of ${MCP_TOOL_SEARCH}.
+With "selected", lists only the categories of the manuals that have every selected one, to narrow a filter step by step:
+each selected category comes back with "selected": true and the number of manuals that have all of them; a selected category missing from the result has no manuals.`;
 
 /**
  * Arguments of the search tool
@@ -38,15 +41,18 @@ const SEARCH_INPUT = z.object({
     .min(1)
     .max(CHAT_QUESTION_MAX_LENGTH)
     .describe('The question in the user\'s own words and language, e.g. "What does error E-5 on the oven mean?"'),
-  category: z
-    .string()
-    .trim()
-    .min(1)
-    .max(CHAT_CATEGORY_MAX_LENGTH)
-    .optional()
-    .describe(
-      `Searches only the manuals of this category. Omit it unless the device is clear; exact values come from ${MCP_TOOL_CATEGORIES}`
-    )
+  categories: CATEGORY_LIST_SCHEMA.optional().describe(
+    `Searches only the manuals that have every one of these categories, e.g. ["kitchen", "oven"]. Omit it unless the device is clear; exact values come from ${MCP_TOOL_CATEGORIES}`
+  )
+});
+
+/**
+ * Arguments of the categories tool
+ */
+const CATEGORIES_INPUT = z.object({
+  selected: CATEGORY_LIST_SCHEMA.optional().describe(
+    'Categories already chosen, e.g. ["kitchen"]; omit it to list every category of the uploaded manuals'
+  )
 });
 
 /**
@@ -194,10 +200,12 @@ export class McpService {
     server.registerTool(
       MCP_TOOL_SEARCH,
       { description: SEARCH_DESCRIPTION, inputSchema: SEARCH_INPUT, annotations: { readOnlyHint: true } },
-      ({ query, category }) => this.run(MCP_TOOL_SEARCH, () => this.searchDocs(query, category))
+      ({ query, categories }) => this.run(MCP_TOOL_SEARCH, () => this.searchDocs(query, categories ?? []))
     );
-    server.registerTool(MCP_TOOL_CATEGORIES, { description: CATEGORIES_DESCRIPTION, annotations: { readOnlyHint: true } }, () =>
-      this.run(MCP_TOOL_CATEGORIES, () => this.searchService.listCategories(this.workspaceId))
+    server.registerTool(
+      MCP_TOOL_CATEGORIES,
+      { description: CATEGORIES_DESCRIPTION, inputSchema: CATEGORIES_INPUT, annotations: { readOnlyHint: true } },
+      ({ selected }) => this.run(MCP_TOOL_CATEGORIES, () => this.searchService.listCategories(this.workspaceId, selected ?? []))
     );
 
     return server;
@@ -207,17 +215,17 @@ export class McpService {
    * Passages that answer the question; none when a guardrail fired, where the chat would answer "not found"
    *
    * @param {string} query
-   * @param {string} category
+   * @param {string[]} categories
    *
    * @returns {Promise<IMcpSearchResult>}
    */
-  private async searchDocs(query: string, category?: string): Promise<IMcpSearchResult> {
+  private async searchDocs(query: string, categories: readonly string[]): Promise<IMcpSearchResult> {
     const startedAt = performance.now();
     const providers = await this.workspaceProvidersService.forWorkspace(this.workspaceId);
     const { analyzed, chunks, maxScore, guardrail } = await this.retrievalService.retrieve({
       workspaceId: this.workspaceId,
       question: query,
-      categories: category === undefined ? [] : [category],
+      categories,
       providers
     });
     const results = guardrail === undefined ? chunks.map(chunk => this.toPassage(chunk)) : [];

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { ChunkTypeEnum, DocumentFormatEnum, DocumentStatusEnum, IngestOutcomeEnum } from '@manuals/shared';
 
 import { INGEST_FORMAT_BY_EXTENSION } from '../../../constants';
+import { parseDocumentCategories } from '../../../helpers/category.helper';
 import { sha256 } from '../../../helpers/hash.helper';
 import { countTokens } from '../../../helpers/token.helper';
 import { EnvType } from '../../config/helpers/env.helper';
@@ -119,7 +120,7 @@ interface IChunkedDocument {
   readonly title: string;
 
   /**
-   * Categories of the document, the main one first
+   * Categories of the document in the order the user gave them
    *
    * @var {string[]}
    */
@@ -266,7 +267,7 @@ export class IngestionService {
    * @param {IIngestRequest} request
    * @param {number} startedAt
    *
-   * @throws {IngestionRejectedError} If the file cannot be parsed, has no category, or yields no text
+   * @throws {IngestionRejectedError} If the file cannot be parsed, has no valid categories, or yields no text
    * @throws {Error} If the database or the embedding provider fails
    *
    * @returns {Promise<IIngestReport>}
@@ -335,18 +336,13 @@ export class IngestionService {
    *
    * @param {IIngestRequest} request
    *
-   * @throws {IngestionRejectedError} If the file cannot be parsed, has no category, or yields no text
+   * @throws {IngestionRejectedError} If the file cannot be parsed, has no valid categories, or yields no text
    *
    * @returns {Promise<IChunkedDocument>}
    */
   private async chunk(request: IIngestRequest): Promise<IChunkedDocument> {
     const { parsed, blocks } = await this.parse(request.content, request.sourceFile);
-    const declared = parsed.metadata.category === undefined ? [] : [parsed.metadata.category];
-    const categories = request.categories?.length ? request.categories : declared;
-
-    if (categories.length === 0) {
-      throw new IngestionRejectedError('category is unknown: give one, or declare "category" in the frontmatter of the file');
-    }
+    const categories = this.validCategories(request.categories?.length ? request.categories : (parsed.metadata.categories ?? []));
 
     const localized = assignBlockLanguages(blocks, text => this.languageDetectorService.detect(text));
     const drafts = chunkBlocks(this.selectLanguages(localized, request.languages), this.chunkingOptions(), countTokens);
@@ -361,6 +357,30 @@ export class IngestionService {
       pageCount: parsed.pageCount,
       drafts
     };
+  }
+
+  /**
+   * Categories of the manual, checked by the rules of the API: the command line and the frontmatter are not validated
+   * on the way in, an upload already is
+   *
+   * @param {readonly string[]} categories
+   *
+   * @throws {IngestionRejectedError} If there is none, too many, or a name breaks the rules
+   *
+   * @returns {string[]}
+   */
+  private validCategories(categories: readonly string[]): string[] {
+    if (categories.length === 0) {
+      throw new IngestionRejectedError('categories are unknown: give them, or declare "categories" in the frontmatter of the file');
+    }
+
+    try {
+      return parseDocumentCategories(categories);
+    } catch (error) {
+      throw new IngestionRejectedError(`categories are invalid: ${error instanceof Error ? error.message : String(error)}`, {
+        cause: error
+      });
+    }
   }
 
   /**

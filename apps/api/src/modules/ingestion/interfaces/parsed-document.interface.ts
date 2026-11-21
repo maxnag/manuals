@@ -24,11 +24,11 @@ export interface IParsedPage {
  */
 export interface IDocumentMetadata {
   /**
-   * Category of the manual, e.g. "oven"
+   * Categories of the manual in the order they are declared, e.g. ["oven", "kitchen"]
    *
-   * @var {string}
+   * @var {string[]}
    */
-  readonly category?: string;
+  readonly categories?: readonly string[];
 
   /**
    * Human-readable title

@@ -1,6 +1,6 @@
 ---
 title: Посудомийна машина Fictio Clara DW-45
-category: dishwasher
+categories: [dishwasher, kitchen]
 languages: [uk]
 fictional: true
 ---

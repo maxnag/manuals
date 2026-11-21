@@ -2,19 +2,21 @@ import { z } from 'zod';
 
 import { EvalBehaviorEnum, EvalKindEnum } from '@manuals/shared';
 
+import { CATEGORY_LIST_SCHEMA } from '../../../helpers/category.helper';
 import { IEvalCase } from '../interfaces/eval.interface';
 
 /**
- * One question of an eval set file
+ * One question of an eval set file; an unknown field is an error, so a misspelt or renamed one does not silently drop
+ * a filter from the question
  */
-const EVAL_CASE_SCHEMA = z.object({
+const EVAL_CASE_SCHEMA = z.strictObject({
   id: z.string().min(1),
   kind: z.enum(EvalKindEnum),
   question: z.string().min(1),
   language: z.string().length(2),
-  category: z.string().min(1).optional(),
+  categories: CATEGORY_LIST_SCHEMA.min(1).optional(),
   note: z.string().optional(),
-  expected: z.object({
+  expected: z.strictObject({
     behavior: z.enum(EvalBehaviorEnum),
     relevant: z.array(z.object({ source: z.string().min(1), section: z.string().min(1).optional() })).default([]),
     mustContain: z.array(z.string().min(1)).default([]),

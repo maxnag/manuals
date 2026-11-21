@@ -83,7 +83,7 @@ export class EvalService {
     const query: IChatQuery = {
       workspaceId: options.workspaceId,
       question: evalCase.question,
-      categories: evalCase.category === undefined ? [] : [evalCase.category]
+      categories: evalCase.categories ?? []
     };
     const providers = await this.workspaceProvidersService.forWorkspace(options.workspaceId);
     const { analyzed, chunks, maxScore } = await this.retrievalService.find({

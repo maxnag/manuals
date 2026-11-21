@@ -25,7 +25,7 @@ export interface IRelevantPassage {
  */
 export interface IExpectedOutcome {
   /**
-   * Expected behaviour
+   * Expected behavior
    *
    * @var {EvalBehaviorEnum}
    */
@@ -46,7 +46,7 @@ export interface IExpectedOutcome {
   readonly mustContain: readonly string[];
 
   /**
-   * Fragments that mark a wrong answer: the meaning of a neighbouring code, an injected instruction; case-insensitive
+   * Fragments that mark a wrong answer: the meaning of a neighboring code, an injected instruction; case-insensitive
    *
    * @var {string[]}
    */
@@ -86,11 +86,11 @@ export interface IEvalCase {
   readonly language: string;
 
   /**
-   * Category passed with the question
+   * Categories passed with the question: only the manuals that have every one of them are searched
    *
-   * @var {string}
+   * @var {string[]}
    */
-  readonly category?: string;
+  readonly categories?: readonly string[];
 
   /**
    * What the question checks, for a human reader
@@ -192,7 +192,7 @@ export interface IEvalCaseResult {
   readonly kind: EvalKindEnum;
 
   /**
-   * Expected behaviour
+   * Expected behavior
    *
    * @var {EvalBehaviorEnum}
    */
@@ -227,15 +227,15 @@ export interface IEvalCaseResult {
   readonly retrieved: readonly IEvalRetrievedPassage[];
 
   /**
-   * Behaviour of the answer; null in a retrieval-only run
+   * Behavior of the answer; null in a retrieval-only run
    *
    * @var {EvalBehaviorEnum | null}
    */
   readonly behavior: EvalBehaviorEnum | null;
 
   /**
-   * Whether the answer cites the relevant passages (each of them for a multi-category answer); null when the expected
-   * behaviour has no citations or no answer was generated
+   * Whether the answer cites the relevant passages (each of them for a multicategory answer); null when the expected
+   * behavior has no citations or no answer was generated
    *
    * @var {boolean | null}
    */
@@ -379,14 +379,14 @@ export interface IEvalSummary {
   readonly mrr: number | null;
 
   /**
-   * Questions answered with the expected behaviour
+   * Questions answered with the expected behavior
    *
    * @var {IEvalRate}
    */
   readonly behavior: IEvalRate;
 
   /**
-   * Traps, injections and figure questions answered with the expected behaviour
+   * Traps, injections and figure questions answered with the expected behavior
    *
    * @var {IEvalRate}
    */

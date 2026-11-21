@@ -273,7 +273,7 @@ describe('IngestionService (unit)', () => {
         workspaceId: WORKSPACE_ID,
         sourceFile: 'oven-fictio-ko60.md',
         title: 'Духовой шкаф Fictio KO-60',
-        categories: ['oven'],
+        categories: ['oven', 'kitchen'],
         appliance: 'oven',
         languages: ['ru'],
         fileHash: sha256(readFileSync(OVEN)),
@@ -335,19 +335,43 @@ describe('IngestionService (unit)', () => {
       expect(report.drafts?.find(draft => draft.section === '6. Коды ошибок')?.content.startsWith('6. Коды ошибок')).toBe(true);
     });
 
-    it('lets the request override the category of the frontmatter', async () => {
+    it('lets the request override the categories of the frontmatter', async () => {
       await ingest({ categories: ['stove'], title: 'Kitchen stove' });
 
       expect(lastReplacement()).toMatchObject({ categories: ['stove'], title: 'Kitchen stove' });
+    });
+
+    it('trims the categories of the request', async () => {
+      await ingest({ categories: [' stove ', 'kitchen '] });
+
+      expect(lastReplacement()).toMatchObject({ categories: ['stove', 'kitchen'] });
+    });
+
+    it('takes the categories of the frontmatter when the request gives an empty list', async () => {
+      await ingest({ categories: [] });
+
+      expect(lastReplacement()).toMatchObject({ categories: ['oven', 'kitchen'] });
     });
   });
 
   describe('failures', () => {
     it.each([
       ['an unsupported file type', path.join(REPOSITORY_ROOT, 'package.json'), /unsupported file type/],
-      ['a file without a category', path.join(REPOSITORY_ROOT, 'fixtures/README.md'), /category is unknown/]
+      ['a file without categories', path.join(REPOSITORY_ROOT, 'fixtures/README.md'), /categories are unknown/]
     ])('reports %s as FAILED instead of throwing', async (_case, filePath, note) => {
       const report = await ingest({ sourceFile: path.basename(filePath), content: readFileSync(filePath) });
+
+      expect(report.outcome).toBe(IngestOutcomeEnum.FAILED);
+      expect(report.note).toMatch(note);
+      expect(replaceSpy).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['six categories', ['a', 'b', 'c', 'd', 'e', 'f'], /^categories are invalid: Too big: expected array to have <=5 items$/],
+      ['a category with the separator', ['oven', 'kitchen, oven'], /^categories are invalid: category 2: must not contain ","$/],
+      ['an empty category', ['oven', ' '], /^categories are invalid: category 2: Too small/]
+    ])('reports %s of the request as FAILED without storing anything', async (_case, categories, note) => {
+      const report = await ingest({ categories });
 
       expect(report.outcome).toBe(IngestOutcomeEnum.FAILED);
       expect(report.note).toMatch(note);

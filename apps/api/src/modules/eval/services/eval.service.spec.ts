@@ -54,7 +54,7 @@ const evalCase = (overrides: Partial<IEvalCase> = {}): IEvalCase => ({
   kind: EvalKindEnum.ANSWERABLE,
   question: 'What does E-5 mean?',
   language: 'en',
-  category: 'oven',
+  categories: ['oven'],
   expected: {
     behavior: EvalBehaviorEnum.ANSWER,
     relevant: [{ source: 'oven.md', section: '6.' }],
@@ -169,7 +169,7 @@ describe('EvalService (unit)', () => {
       ]);
     });
 
-    it('searches the workspace and category of the case', async () => {
+    it('searches the workspace and categories of the case', async () => {
       const findSpy = jest.spyOn(retrievalService, 'find');
 
       await service.evaluate(evalCase(), { workspaceId: WORKSPACE_ID, retrievalOnly: true });

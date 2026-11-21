@@ -1,6 +1,6 @@
 ---
 title: Fictio Lumen MW-25 — Микроволновая печь / Microwave Oven / Mikrowelle
-category: microwave
+categories: [microwave, kitchen]
 languages: [ru, en, de]
 fictional: true
 ---

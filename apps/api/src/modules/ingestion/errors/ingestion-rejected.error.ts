@@ -1,6 +1,6 @@
 /**
  * The file cannot be ingested as it is, and trying again will not change that: an unsupported type, an unreadable PDF,
- * no category, no text to index. The user has to fix the file or the request, so this is neither an infrastructure
+ * no categories, no text to index. The user has to fix the file or the request, so this is neither an infrastructure
  * failure worth a retry nor a server error. The message is written for the user: it is stored as the error of the
  * document; what the parser said travels as `cause`
  */

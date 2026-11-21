@@ -29,7 +29,7 @@ export interface IIngestRequest {
   readonly workspaceId: string;
 
   /**
-   * Categories, the main one first; override the one declared in the document
+   * Categories in the order the user gave them; override the ones declared in the document
    *
    * @var {string[]}
    */

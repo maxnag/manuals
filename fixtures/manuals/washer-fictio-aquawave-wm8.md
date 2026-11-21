@@ -1,6 +1,6 @@
 ---
 title: Fictio AquaWave WM-8 Washing Machine
-category: washing
+categories: [washing]
 languages: [en]
 fictional: true
 ---

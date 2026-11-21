@@ -21,8 +21,8 @@ describe('parseEvalSet (unit)', () => {
     expect(evalCase?.expected).toEqual({ behavior: EvalBehaviorEnum.NOT_FOUND, relevant: [], mustContain: [], mustNotContain: [] });
   });
 
-  it('keeps the optional category and note', () => {
-    expect(parseEvalSet([rawCase({ category: 'oven', note: 'a trap' })])[0]).toMatchObject({ category: 'oven', note: 'a trap' });
+  it('keeps the optional categories and note', () => {
+    expect(parseEvalSet([rawCase({ categories: ['oven'], note: 'a trap' })])[0]).toMatchObject({ categories: ['oven'], note: 'a trap' });
   });
 
   it.each([
@@ -33,9 +33,23 @@ describe('parseEvalSet (unit)', () => {
     ['a language that is not ISO 639-1', [rawCase({ language: 'eng' })]],
     ['an unknown behavior', [rawCase({ expected: { behavior: 'maybe' } })]],
     ['an empty required substring', [rawCase({ expected: { behavior: EvalBehaviorEnum.ANSWER, mustContain: [''] } })]],
-    ['a relevant fragment without a source', [rawCase({ expected: { behavior: EvalBehaviorEnum.ANSWER, relevant: [{ source: '' }] } })]]
+    ['a relevant fragment without a source', [rawCase({ expected: { behavior: EvalBehaviorEnum.ANSWER, relevant: [{ source: '' }] } })]],
+    ['an empty list of categories', [rawCase({ categories: [] })]],
+    ['six categories', [rawCase({ categories: ['a', 'b', 'c', 'd', 'e', 'f'] })]],
+    ['a category with the separator', [rawCase({ categories: ['oven, kitchen'] })]]
   ])('refuses %s', (_case, raw) => {
     expect(() => parseEvalSet(raw)).toThrow('Invalid eval set');
+  });
+
+  it.each([
+    ['the old single category of a case', rawCase({ category: 'oven' }), 'category'],
+    [
+      'a misspelt field of the expectation',
+      rawCase({ expected: { behavior: EvalBehaviorEnum.ANSWER, mustContains: ['E-5'] } }),
+      'mustContains'
+    ]
+  ])('refuses %s instead of dropping it, naming the field', (_case, raw, field) => {
+    expect(() => parseEvalSet([raw])).toThrow(`Unrecognized key: "${field}"`);
   });
 
   it('refuses two cases with the same id, saying why', () => {
