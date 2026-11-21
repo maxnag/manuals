@@ -1,6 +1,6 @@
 {
   "name": "@manuals/shared",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "private": true,
   "description": "API contract types shared by the backend (NestJS) and the frontend (Next.js).",
   "main": "dist/index.js",
