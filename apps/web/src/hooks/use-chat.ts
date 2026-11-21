@@ -1,12 +1,11 @@
 import { useMemo, useState, useSyncExternalStore } from 'react';
-import useSWR from 'swr';
 
-import type { ICategory, IChatRequest } from '@manuals/shared';
+import type { IChatRequest } from '@manuals/shared';
 
-import { askQuestion, listCategories } from '../client/chat-api';
+import { askQuestion } from '../client/chat-api';
 import { readChatHistory, subscribeChatHistory, writeChatHistory } from '../client/chat-history';
-import { CATEGORIES_CACHE_KEY } from '../constants';
 import type { IChatState, IExchange } from '../interfaces/chat-state.interface';
+import { useCategories } from './use-categories';
 import { useCurrentUserId } from './use-current-user-id';
 
 /**
@@ -23,14 +22,14 @@ const SERVER_HISTORY: readonly IExchange[] = [];
 const serverHistory = (): readonly IExchange[] => SERVER_HISTORY;
 
 /**
- * The chat: categories to ask about and the history of this tab. Answered questions are kept in sessionStorage, so
+ * The chat: whether there are categories, so manuals, to ask about, and the history of this tab. Answered questions are kept in sessionStorage, so
  * opening a cited manual and coming back, or reloading, keeps them; the question being answered is kept only here
  *
  * @returns {IChatState}
  */
 export const useChat = (): IChatState => {
   const userId = useCurrentUserId();
-  const { data: categories, error: categoriesError, isLoading } = useSWR<readonly ICategory[], Error>(CATEGORIES_CACHE_KEY, listCategories);
+  const { categories, error: categoriesError, isLoading } = useCategories();
   const history = useSyncExternalStore(subscribeChatHistory, () => readChatHistory(userId), serverHistory);
   const [pending, setPending] = useState<IExchange | null>(null);
   const exchanges = useMemo(() => (pending ? [pending, ...history] : history), [pending, history]);

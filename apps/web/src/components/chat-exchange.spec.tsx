@@ -157,14 +157,25 @@ describe('ChatExchange (unit)', () => {
       expect(screen.getByText('oven')).toHaveAttribute('title', 'Asked within this category');
     });
 
-    it('shows, for a question to all manuals, the kind of product the cited manuals share, not their categories', () => {
+    it('shows, for a question to all manuals, the kind of product the cited manuals share above the answer, their categories only at the sources', () => {
       const oven = { ...CHUNK, appliance: 'oven' };
       const other = { ...CHUNK, chunk_id: 'c2', document_id: 'd2', categories: ['kitchen'], appliance: 'oven' };
 
       render(<ChatExchange question="q" categories={undefined} response={answer({ sources: [oven, other] })} error={undefined} />);
 
-      expect(screen.getByText('oven')).toHaveAttribute('title', 'Kind of product the answer is about');
-      expect(screen.queryByText('kitchen')).not.toBeInTheDocument();
+      expect(screen.getByTitle('Kind of product the answer is about')).toHaveTextContent('oven');
+      expect(screen.queryByTitle('Asked within this category')).not.toBeInTheDocument();
+      expect(screen.getByText('kitchen')).toHaveAttribute('title', 'Category of the manual');
+    });
+
+    it('shows at a source only the categories of its manual the question was not asked within', () => {
+      const source = { ...CHUNK, categories: ['Kitchen', 'oven'] };
+
+      render(<ChatExchange question="q" categories={['kitchen']} response={answer({ sources: [source] })} error={undefined} />);
+
+      expect(screen.getByText('kitchen')).toHaveAttribute('title', 'Asked within this category');
+      expect(screen.queryByText('Kitchen')).not.toBeInTheDocument();
+      expect(screen.getByText('oven')).toHaveAttribute('title', 'Category of the manual');
     });
 
     it.each([

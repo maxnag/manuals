@@ -1,9 +1,14 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ReactNode } from 'react';
+import { SWRConfig } from 'swr';
 
 import type { ICategory } from '@manuals/shared';
 
+import { request } from '../client/request';
 import { ChatForm } from './chat-form';
+
+jest.mock('../client/request');
 
 const CATEGORIES: ICategory[] = [
   { category: 'hob', documents: 1, languages: ['en'], selected: false },
@@ -21,7 +26,11 @@ const renderForm = (overrides: Partial<Parameters<typeof ChatForm>[0]> = {}): { 
   const onAsk = jest.fn();
   const onClear = jest.fn();
 
-  render(<ChatForm categories={CATEGORIES} asking={false} canClear={false} onAsk={onAsk} onClear={onClear} {...overrides} />);
+  render(<ChatForm asking={false} canClear={false} onAsk={onAsk} onClear={onClear} {...overrides} />, {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>{children}</SWRConfig>
+    )
+  });
 
   return { onAsk, onClear };
 };
@@ -34,11 +43,24 @@ const renderForm = (overrides: Partial<Parameters<typeof ChatForm>[0]> = {}): { 
 const questionField = (): HTMLElement => screen.getByRole('textbox', { name: 'Question' });
 
 describe('ChatForm (unit)', () => {
-  it('offers all manuals and every category with its manual count', () => {
+  beforeEach(() => {
+    jest.mocked(request).mockImplementation((path: string) => {
+      const selected = new URLSearchParams(path.split('?')[1] ?? '').getAll('selected');
+
+      return Promise.resolve(CATEGORIES.map(category => ({ ...category, selected: selected.includes(category.category) })));
+    });
+  });
+
+  afterEach(() => {
+    jest.resetAllMocks();
+  });
+
+  it('offers all manuals and every category with its manual count', async () => {
     renderForm();
 
-    expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual(['All manuals', 'hob (1)', 'oven (2)']);
-    expect(screen.getByRole('combobox')).toHaveValue('');
+    expect(await screen.findByRole('button', { name: 'oven 2' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'hob 1' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Categories' })).toHaveAttribute('placeholder', 'All manuals');
   });
 
   it('asks the trimmed question on Enter, without a category for all manuals, and empties the field', async () => {
@@ -50,15 +72,26 @@ describe('ChatForm (unit)', () => {
     expect(questionField()).toHaveValue('');
   });
 
-  it('asks with the chosen category, and keeps it for the next question', async () => {
+  it('asks with the chosen categories, and keeps them for the next question', async () => {
     const { onAsk } = renderForm();
 
-    await userEvent.selectOptions(screen.getByRole('combobox'), 'oven');
+    await userEvent.click(await screen.findByRole('button', { name: 'oven 2' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'hob 1' }));
     await userEvent.type(questionField(), 'E-5?');
     await userEvent.click(screen.getByRole('button', { name: 'Ask' }));
 
-    expect(onAsk).toHaveBeenCalledWith({ question: 'E-5?', categories: ['oven'] });
-    expect(screen.getByRole('combobox')).toHaveValue('oven');
+    expect(onAsk).toHaveBeenCalledWith({ question: 'E-5?', categories: ['oven', 'hob'] });
+    expect(screen.getByRole('button', { name: 'Remove "oven"' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove "hob"' })).toBeInTheDocument();
+  });
+
+  it('does not take text typed into the category field and not chosen as a category', async () => {
+    const { onAsk } = renderForm();
+
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Categories' }), 'ov');
+    await userEvent.type(questionField(), 'E-5?{Enter}');
+
+    expect(onAsk).toHaveBeenCalledWith({ question: 'E-5?' });
   });
 
   it('starts a new line on Shift+Enter instead of asking', async () => {
@@ -93,7 +126,7 @@ describe('ChatForm (unit)', () => {
     renderForm({ asking: true, canClear: true });
 
     expect(questionField()).toBeDisabled();
-    expect(screen.getByRole('combobox')).toBeDisabled();
+    expect(screen.getByRole('textbox', { name: 'Categories' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Answering…' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Clear chat' })).toBeDisabled();
   });

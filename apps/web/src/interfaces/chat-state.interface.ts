@@ -45,7 +45,7 @@ export interface IExchange {
  */
 export interface IChatState {
   /**
-   * Categories with at least one ready manual; undefined until the first response
+   * Every category of the manuals; none means there is no manual to ask about. Undefined until the first response
    *
    * @var {ICategory[] | undefined}
    */

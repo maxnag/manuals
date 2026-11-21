@@ -26,13 +26,6 @@ export interface IDocumentsState {
   readonly isLoading: boolean;
 
   /**
-   * Categories the workspace already has, sorted
-   *
-   * @var {string[]}
-   */
-  readonly categories: readonly string[];
-
-  /**
    * A manual that is still queued or processing
    *
    * @var {IDocument | undefined}

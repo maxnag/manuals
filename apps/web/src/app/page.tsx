@@ -50,7 +50,7 @@ const ChatPage = (): ReactNode => {
       <div className="space-y-2 py-12 text-center">
         {keyRequired && <KeyRequiredBanner action="upload manuals and ask questions" />}
         <h1 className="text-xl font-semibold">Ask your manuals</h1>
-        <p className="text-sm text-zinc-500">There is nothing to ask about yet: no manual is ready.</p>
+        <p className="text-sm text-zinc-500">There is nothing to ask about yet: upload a manual first.</p>
         <Link
           href="/documents"
           className="inline-block rounded bg-zinc-900 px-4 py-1.5 text-sm text-white dark:bg-zinc-100 dark:text-zinc-900">
@@ -72,7 +72,6 @@ const ChatPage = (): ReactNode => {
       {keyRequired && <KeyRequiredBanner action="ask questions" />}
 
       <ChatForm
-        categories={categories}
         asking={asking}
         blocked={keyRequired}
         canClear={exchanges.length > 0}

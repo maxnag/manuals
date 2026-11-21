@@ -18,6 +18,14 @@ describe('chat-api (unit)', () => {
     expect(request).toHaveBeenCalledWith('categories');
   });
 
+  it('listCategories passes each selected category as a repeated, encoded query parameter', async () => {
+    jest.mocked(request).mockResolvedValue([]);
+
+    await listCategories(['Kitchen', 'coffee & tea machine']);
+
+    expect(request).toHaveBeenCalledWith('categories?selected=Kitchen&selected=coffee+%26+tea+machine');
+  });
+
   it('askQuestion posts the question with its categories as JSON to chat', async () => {
     const answer = { answer: 'Clean the filter [oven.pdf, p. 12]' };
 

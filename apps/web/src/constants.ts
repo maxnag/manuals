@@ -219,9 +219,16 @@ export const DOCUMENTS_POLL_INTERVAL_MS = 2000;
 export const DOCUMENTS_CACHE_KEY = 'documents';
 
 /**
- * SWR cache key of the categories the chat can be restricted to
+ * First element of the SWR cache key of a category list; the rest are the selected categories, so the list of every
+ * category and each narrowed list are cached apart, and all of them are revalidated by this prefix
  */
 export const CATEGORIES_CACHE_KEY = 'categories';
+
+/**
+ * Most category chips shown under a category field: enough to choose from at a glance, few enough for a phone screen;
+ * typing narrows the rest
+ */
+export const CATEGORY_SUGGESTIONS_LIMIT = 8;
 
 /**
  * SWR cache key of the provider settings; the settings page and the "add your key" banners share it

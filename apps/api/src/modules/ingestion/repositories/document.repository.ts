@@ -485,7 +485,7 @@ export class DocumentRepository {
   }
 
   /**
-   * Makes the categories the only ones of the document, in their order: the first is the main one
+   * Makes the categories the only ones of the document, in their order, which is the order they are shown in
    *
    * @param {PoolClient} client
    * @param {string} workspaceId

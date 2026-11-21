@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { SWRConfig } from 'swr';
 
-import { DocumentStatusEnum, type IDocument, type IProviderSettingsResponse } from '@manuals/shared';
+import { DocumentStatusEnum, type ICategory, type IDocument, type IProviderSettingsResponse } from '@manuals/shared';
 
 import { request } from '../../client/request';
 import { RequestError } from '../../client/request-error';
@@ -41,8 +41,24 @@ const doc = (overrides: Partial<IDocument> = {}): IDocument => ({
  */
 const api = {
   documents: [] as IDocument[],
+  listError: undefined as Error | undefined,
   uploaded: doc(),
   settings: { providers: [], server_fallback: true } as IProviderSettingsResponse
+};
+
+/**
+ * Categories of the fake API: those of its manuals, with the number of manuals in each
+ *
+ * @returns {ICategory[]}
+ */
+const categoriesOfDocuments = (): ICategory[] => {
+  const counts = new Map<string, number>();
+
+  for (const name of api.documents.flatMap(document => document.categories)) {
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+
+  return [...counts].map(([category, documents]) => ({ category, documents, languages: [], selected: false }));
 };
 
 /**
@@ -74,7 +90,7 @@ const upload = async (container: HTMLElement): Promise<void> => {
     container.querySelector('input[type="file"]') as HTMLInputElement,
     new File(['%PDF'], 'hob.pdf', { type: 'application/pdf' })
   );
-  await userEvent.type(screen.getByLabelText(/Categories/), 'hob');
+  await userEvent.type(screen.getByLabelText(/Categories/), 'hob{Enter}');
   await userEvent.click(screen.getByRole('button', { name: 'Upload' }));
 };
 
@@ -88,11 +104,24 @@ const listReads = (): number => jest.mocked(request).mock.calls.filter(([path, i
 describe('DocumentsPage (unit)', () => {
   beforeEach(() => {
     api.documents = [];
+    api.listError = undefined;
     api.settings = SETTINGS;
     api.uploaded = doc({ id: 'new', source_file: 'hob.pdf', title: null, categories: ['hob'], status: DocumentStatusEnum.PENDING });
     jest.mocked(request).mockImplementation((path: string, init?: RequestInit) => {
       if (path === 'settings/providers') {
         return Promise.resolve(api.settings);
+      }
+
+      if (path.startsWith('categories')) {
+        return Promise.resolve(categoriesOfDocuments());
+      }
+
+      if (path === 'documents' && !init && api.listError) {
+        const error = api.listError;
+
+        api.listError = undefined;
+
+        return Promise.reject(error);
       }
 
       if (path === 'documents' && init?.method === 'POST') {
@@ -132,14 +161,15 @@ describe('DocumentsPage (unit)', () => {
 
   it('lists the manuals and suggests their categories in the form', async () => {
     api.documents = [doc(), doc({ id: 'd2', title: 'Hob', categories: ['hob'] })];
-    const { container } = renderPage();
+    renderPage();
 
     expect(await screen.findByText('Fictio KO60')).toBeInTheDocument();
-    expect([...container.querySelectorAll('datalist option')].map(option => option.getAttribute('value'))).toEqual(['hob', 'oven']);
+    expect(await screen.findByRole('button', { name: 'hob 1' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'oven 1' })).toBeInTheDocument();
   });
 
   it('shows why the list could not be loaded and retries', async () => {
-    jest.mocked(request).mockRejectedValueOnce(new RequestError(502, 'The API is unavailable'));
+    api.listError = new RequestError(502, 'The API is unavailable');
     api.documents = [doc()];
     renderPage();
 
@@ -163,7 +193,7 @@ describe('DocumentsPage (unit)', () => {
     api.documents = [{ ...api.uploaded, status: DocumentStatusEnum.READY }];
 
     await waitFor(() => expect(screen.getByRole('group')).toBeEnabled());
-    expect(screen.getByLabelText(/Categories/)).toHaveValue('');
+    expect(screen.queryByRole('button', { name: 'Remove "hob"' })).not.toBeInTheDocument();
     expect(screen.getByText(/Drop a PDF manual here/)).toBeInTheDocument();
   });
 
@@ -176,7 +206,7 @@ describe('DocumentsPage (unit)', () => {
 
     expect(await screen.findByText('No text layer')).toBeInTheDocument();
     expect(screen.getByRole('group')).toBeEnabled();
-    expect(screen.getByLabelText(/Categories/)).toHaveValue('hob');
+    expect(screen.getByRole('button', { name: 'Remove "hob"' })).toBeInTheDocument();
   });
 
   it('resets the form at once when the API returns a manual that is already ready', async () => {
@@ -186,7 +216,8 @@ describe('DocumentsPage (unit)', () => {
     await screen.findByText(/No manuals yet/);
     await upload(container);
 
-    await waitFor(() => expect(screen.getByLabelText(/Categories/)).toHaveValue(''));
+    expect(request).toHaveBeenCalledWith('documents', expect.objectContaining({ method: 'POST' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Remove "hob"' })).not.toBeInTheDocument());
   });
 
   it('polls only while something is in progress', async () => {

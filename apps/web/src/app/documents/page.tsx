@@ -14,19 +14,19 @@ import { useProviderSettings } from '../../hooks/use-provider-settings';
  * @returns {ReactNode}
  */
 const DocumentsPage = (): ReactNode => {
-  const { documents, error, isLoading, categories, processing, uploadFormKey, onUploaded, remove, retry } = useDocuments();
+  const { documents, error, isLoading, processing, uploadFormKey, onUploaded, remove, retry } = useDocuments();
   const { keyRequired } = useProviderSettings();
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-xl font-semibold">My manuals</h1>
-        <p className="text-sm text-zinc-500">Visible only to this browser session. Answers in the chat come only from these manuals.</p>
+        <p className="text-sm text-zinc-500">Visible only to your account. Answers in the chat come only from these manuals.</p>
       </div>
 
       {keyRequired && <KeyRequiredBanner action="upload manuals" />}
 
-      <UploadForm key={uploadFormKey} categories={categories} onUploaded={onUploaded} processing={processing} blocked={keyRequired} />
+      <UploadForm key={uploadFormKey} onUploaded={onUploaded} processing={processing} blocked={keyRequired} />
 
       {error && (
         <div className="flex items-center gap-3 rounded border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">

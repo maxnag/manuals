@@ -28,14 +28,15 @@ import { toCategoryList } from '../../../helpers/category.helper';
  */
 export class DocumentUploadDTO {
   /**
-   * Categories of the manual, the main one first
+   * Categories of the manual in the order they are shown in
    *
    * @var {string | string[]}
    */
   @ApiProperty({
     type: [String],
     description:
-      `1 to ${DOCUMENT_CATEGORIES_MAX} categories, the field repeated for each; the first is the main one and names the kind of appliance. ` +
+      `1 to ${DOCUMENT_CATEGORIES_MAX} categories, the field repeated for each; their order is only the order they are shown in, ` +
+      'the kind of appliance is named automatically. ' +
       'Compared case-insensitively with the categories the workspace has, which keep their spelling',
     example: ['induction_hob', 'kitchen']
   })

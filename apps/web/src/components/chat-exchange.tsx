@@ -159,7 +159,7 @@ export const ChatExchange = ({ question, categories, response, error }: IChatExc
               <p className="text-xs text-zinc-500">
                 Sources <span className="text-zinc-400 dark:text-zinc-600">· page, language of the fragment, match to the question</span>
               </p>
-              <SourceList sources={response.sources} />
+              <SourceList sources={response.sources} askedWithin={asked ? categories : []} />
             </div>
           )}
 
