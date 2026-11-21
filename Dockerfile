@@ -45,16 +45,20 @@ RUN find /deploy -type f \( -name '*.map' -o -name '*.ts' -o -name '*.mts' -o -n
 FROM pnpm AS build
 COPY . .
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile
+# Declarations and source maps of the compiled code are dropped once the web app, which type-checks against the
+# declarations of the shared package, is built: nothing reads them at runtime (node runs without --enable-source-maps).
 RUN pnpm --filter @manuals/shared build \
  && pnpm --filter @manuals/api build \
- && pnpm --filter @manuals/web build
-# The build output of the web app without its cache. Turbopack reaches packages kept out of the bundle (pino) through
+ && pnpm --filter @manuals/web build \
+ && find apps/api/dist packages/shared/dist -type f \( -name '*.map' -o -name '*.d.ts' \) -delete
+# The build output of the web app without its cache and its source maps (next start reads none). Turbopack reaches packages kept out of the bundle (pino) through
 # links .next/node_modules/<package>-<hash> into the workspace's node_modules; they are re-pointed to the image's.
 # The pipe fails as a whole: this stage inherits SHELL with pipefail from the pnpm stage, which hadolint does not follow.
 WORKDIR /repo/apps/web/.next
 # hadolint ignore=DL4006
 RUN mkdir -p /deploy/web/.next \
  && cp -r BUILD_ID ./*.json server static /deploy/web/.next/ \
+ && find /deploy/web/.next -type f -name '*.map' -delete \
  && find node_modules -type l | while read -r link; do \
       mkdir -p "/deploy/web/.next/$(dirname "$link")"; \
       ln -s "/app/${link%-*}" "/deploy/web/.next/$link"; \

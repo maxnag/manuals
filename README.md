@@ -160,7 +160,7 @@ pnpm dev                             # API + web
 | Web app | http://localhost:3002 (`WEB_PORT`) |
 | API | http://localhost:3001/api (`API_PORT`) |
 | Swagger UI | http://localhost:3001/api/docs |
-| Health check | http://localhost:3001/api/health — the state of PostgreSQL, Redis and Ollama |
+| Health check | http://localhost:3001/api/health — the state of PostgreSQL, Redis and Ollama; http://localhost:3002/api/health — the public one, only `status` and `version` |
 | Logs (Grafana) | http://localhost:3003 (`GRAFANA_PORT`) — dashboard **Manuals: logs** |
 | Emails (Mailpit) | http://localhost:8025 (`MAILPIT_UI_PORT`) — every email the API sends, e.g. password reset links |
 
@@ -375,7 +375,14 @@ Ubuntu LTS (24.04 or 26.04), x86; 4 GB of memory is enough.
 4. Update `SERVER_HOST`, `SERVER_SSH_KNOWN_HOSTS` and `SERVER_SSH_KEY` in the environment `production`.
 5. `pnpm release && git push --follow-tags`, or run **Deploy** by hand from the current tag.
 
+Check a deploy from anywhere: `curl https://<domain>/api/health` answers `{"status":"ok","version":"1.2.4"}` (503 with
+`"status":"error"` when something is down). The API itself is not reachable from outside, so this route of the web app
+gives its status and version only, never its checks; every check is on the server:
+`cd /opt/manuals && docker compose exec api node -e "fetch('http://127.0.0.1:3001/api/health').then(r => r.text()).then(console.log)"`.
+
 Roll back: Actions → **Deploy** → Run workflow → Use workflow from → Tags → an earlier version; the build is skipped.
+Migrations only go forward, so a release that removes something from the schema (a column the previous code still
+reads) is the oldest one to roll back to.
 Back up and move to another server:
 
 ```bash

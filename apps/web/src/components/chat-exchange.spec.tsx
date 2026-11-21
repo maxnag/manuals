@@ -143,18 +143,17 @@ describe('ChatExchange (unit)', () => {
   });
 
   describe('categories', () => {
-    it('shows the categories the question was asked within once, not again for the answer', () => {
+    it('shows the categories the question was asked within above the answer, and marks them at the sources', () => {
       render(<ChatExchange question="q" categories={['oven']} response={answer()} error={undefined} />);
 
-      expect(screen.getAllByText('oven')).toHaveLength(1);
-      expect(screen.getByText('oven')).toHaveAttribute('title', 'Asked within this category');
+      expect(screen.getByTitle('Asked within this category')).toHaveTextContent('oven');
+      expect(screen.getByTitle('Category of the manual the question was asked within')).toHaveTextContent('✓ oven');
     });
 
     it('shows every category the question was asked within', () => {
       render(<ChatExchange question="q" categories={['kitchen', 'oven']} response={answer()} error={undefined} />);
 
-      expect(screen.getByText('kitchen')).toHaveAttribute('title', 'Asked within this category');
-      expect(screen.getByText('oven')).toHaveAttribute('title', 'Asked within this category');
+      expect(screen.getAllByTitle('Asked within this category').map(badge => badge.textContent)).toEqual(['kitchen', 'oven']);
     });
 
     it('shows, for a question to all manuals, the kind of product the cited manuals share above the answer, their categories only at the sources', () => {
@@ -168,14 +167,14 @@ describe('ChatExchange (unit)', () => {
       expect(screen.getByText('kitchen')).toHaveAttribute('title', 'Category of the manual');
     });
 
-    it('shows at a source only the categories of its manual the question was not asked within', () => {
+    it('shows at a source every category of its manual, those the question was asked within marked', () => {
       const source = { ...CHUNK, categories: ['Kitchen', 'oven'] };
 
       render(<ChatExchange question="q" categories={['kitchen']} response={answer({ sources: [source] })} error={undefined} />);
 
-      expect(screen.getByText('kitchen')).toHaveAttribute('title', 'Asked within this category');
-      expect(screen.queryByText('Kitchen')).not.toBeInTheDocument();
-      expect(screen.getByText('oven')).toHaveAttribute('title', 'Category of the manual');
+      expect(screen.getByTitle('Asked within this category')).toHaveTextContent('kitchen');
+      expect(screen.getByTitle('Category of the manual the question was asked within')).toHaveTextContent('✓ Kitchen');
+      expect(screen.getByTitle('Category of the manual')).toHaveTextContent(/^oven$/);
     });
 
     it.each([

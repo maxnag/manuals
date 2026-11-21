@@ -216,17 +216,16 @@ export class DocumentRepository {
 
       const categories = await this.upsertCategories(client, replacement.workspaceId, replacement.categories);
       const { rows } = await client.query<{ id: string }>(
-        `INSERT INTO documents (workspace_id, source_file, title, category, languages, file_hash, page_count, status, appliance)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        `INSERT INTO documents (workspace_id, source_file, title, languages, file_hash, page_count, status, appliance)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          ON CONFLICT (workspace_id, source_file) DO UPDATE
-         SET title = EXCLUDED.title, category = EXCLUDED.category, languages = EXCLUDED.languages, file_hash = EXCLUDED.file_hash,
+         SET title = EXCLUDED.title, languages = EXCLUDED.languages, file_hash = EXCLUDED.file_hash,
              page_count = EXCLUDED.page_count, status = EXCLUDED.status, appliance = EXCLUDED.appliance, error = NULL, updated_at = now()
          RETURNING id`,
         [
           replacement.workspaceId,
           replacement.sourceFile,
           replacement.title,
-          categories[0]?.name,
           [...replacement.languages],
           replacement.fileHash,
           replacement.pageCount,
@@ -357,11 +356,11 @@ export class DocumentRepository {
     return this.databaseService.transaction(async client => {
       const categories = await this.upsertCategories(client, pending.workspaceId, pending.categories);
       const { rows } = await client.query<IDocumentRow>(
-        `INSERT INTO documents (workspace_id, source_file, title, category, file_hash, status)
-         VALUES ($1, $2, $3, $4, $5, $6)
+        `INSERT INTO documents (workspace_id, source_file, title, file_hash, status)
+         VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT (workspace_id, source_file) DO NOTHING
          RETURNING ${DOCUMENT_COLUMNS}`,
-        [pending.workspaceId, pending.sourceFile, pending.title, categories[0]?.name, pending.fileHash, DocumentStatusEnum.PENDING]
+        [pending.workspaceId, pending.sourceFile, pending.title, pending.fileHash, DocumentStatusEnum.PENDING]
       );
       const row = rows[0];
 
@@ -510,7 +509,8 @@ export class DocumentRepository {
   }
 
   /**
-   * Stores the categories the workspace does not have yet and makes the given ones the only ones of the document
+   * Stores the categories the workspace does not have yet, makes the given ones the only ones of the document and marks
+   * it updated
    *
    * @param {PoolClient} client
    * @param {string} workspaceId
@@ -522,11 +522,7 @@ export class DocumentRepository {
   private async writeCategories(client: PoolClient, workspaceId: string, documentId: string, categories: readonly string[]): Promise<void> {
     const stored = await this.upsertCategories(client, workspaceId, categories);
 
-    await client.query('UPDATE documents SET category = $3, updated_at = now() WHERE workspace_id = $1 AND id = $2', [
-      workspaceId,
-      documentId,
-      stored[0]?.name
-    ]);
+    await client.query('UPDATE documents SET updated_at = now() WHERE workspace_id = $1 AND id = $2', [workspaceId, documentId]);
     await this.linkCategories(client, workspaceId, documentId, stored);
   }
 
