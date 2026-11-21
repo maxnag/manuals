@@ -2,6 +2,7 @@ import { ISource } from '@manuals/shared';
 
 import { CHUNK_SECTION_JOINER, GUARDRAIL_FALLBACK_LANGUAGE, SECTION_SEPARATOR } from '../../../constants';
 import { extractErrorCodes } from '../../../helpers/error-code.helper';
+import { escapePromptText } from '../../../helpers/prompt.helper';
 import { IRankedChunk } from '../../search/interfaces/search.interface';
 import { IRenderedAnswer } from '../interfaces/chat.interface';
 
@@ -25,6 +26,22 @@ const NOT_FOUND: Readonly<Record<string, string>> = {
  * Citation of one or more context fragments as the model writes it: [2], [2][4] is two of these, [2, 4] is one
  */
 const CITATION = /\[(\d+(?:, ?\d+)*)\]/g;
+
+/**
+ * Image in an answer, Markdown or HTML. An answer is plain text: a manual that asks the model for an image wants a client
+ * to load its address, and the address can carry the question or the context to a third party
+ */
+const IMAGE = /!\[[^\]\n]*\]\([^)\n]*\)|<img\b[^>]*>/giu;
+
+/**
+ * Web address in an answer: it ends before whitespace, brackets, quotes and the punctuation that closes a sentence
+ */
+const LINK = /https?:\/\/[^\s<>()[\]"'`]*[^\s<>()[\]"'`.,;:!?]/giu;
+
+/**
+ * Scheme and "www." of a web address, which a manual often leaves out
+ */
+const LINK_PREFIX = /^https?:\/\/(?:www\.)?/u;
 
 /**
  * Answer given when the manuals have no answer, in the language of the question
@@ -51,16 +68,6 @@ export const isNotFound = (answer: string, notFound: string): boolean => {
 };
 
 /**
- * Escapes text placed inside the tags of the prompt, so a manual cannot close a tag and pose as instructions
- *
- * @param {string} text
- *
- * @returns {string}
- */
-const escape = (text: string): string =>
-  text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
-
-/**
  * User message of the answer call: the fragments numbered from 1, the answer language, the "not found" reply, the question
  *
  * @param {string} question
@@ -73,14 +80,14 @@ export const buildAnswerMessage = (question: string, language: string | null, ch
   const context = chunks
     .map((chunk, index) => {
       const page = chunk.pageFrom === null ? '' : ` page="${chunk.pageFrom}"`;
-      const attributes = `id="${index + 1}" document="${escape(chunk.sourceFile)}" appliance="${escape(chunk.appliance ?? '')}" categories="${escape(chunk.categories.join(', '))}" section="${escape(chunk.section ?? '')}"${page} lang="${chunk.language ?? ''}"`;
+      const attributes = `id="${index + 1}" document="${escapePromptText(chunk.sourceFile)}" appliance="${escapePromptText(chunk.appliance ?? '')}" categories="${escapePromptText(chunk.categories.join(', '))}" section="${escapePromptText(chunk.section ?? '')}"${page} lang="${chunk.language ?? ''}"`;
 
-      return `<chunk ${attributes}>\n${escape(chunk.content)}\n</chunk>`;
+      return `<chunk ${attributes}>\n${escapePromptText(chunk.content)}\n</chunk>`;
     })
     .join('\n');
   const answerLanguage = language === null ? '' : `<answer_language>${language}</answer_language>\n`;
 
-  return `<context>\n${context}\n</context>\n${answerLanguage}<not_found>${notFoundAnswer(language)}</not_found>\n<question>${escape(question)}</question>`;
+  return `<context>\n${context}\n</context>\n${answerLanguage}<not_found>${notFoundAnswer(language)}</not_found>\n<question>${escapePromptText(question)}</question>`;
 };
 
 /**
@@ -168,3 +175,40 @@ export const toSource = (chunk: IRankedChunk): ISource => ({
   language: chunk.language,
   score: chunk.score
 });
+
+/**
+ * Images the answer contains, Markdown or HTML
+ *
+ * @param {string} answer
+ *
+ * @returns {string[]}
+ */
+export const findImages = (answer: string): string[] => answer.match(IMAGE) ?? [];
+
+/**
+ * The answer without its images, so no client that renders Markdown or HTML loads their addresses
+ *
+ * @param {string} answer
+ *
+ * @returns {string}
+ */
+export const removeImages = (answer: string): string => answer.replaceAll(IMAGE, '').trim();
+
+/**
+ * Web addresses of the answer that no fragment contains as they are — a link the model made up, or one it filled with
+ * the question. Case, the scheme and "www." do not matter: a manual often prints "www.example.com", the model adds https://
+ *
+ * @param {string} answer
+ * @param {IRankedChunk[]} chunks
+ *
+ * @returns {string[]}
+ */
+export const findUnsupportedLinks = (answer: string, chunks: readonly IRankedChunk[]): string[] => {
+  const context = chunks.map(chunk => chunk.content.toLowerCase());
+
+  return (answer.match(LINK) ?? []).filter(link => {
+    const address = link.toLowerCase().replace(LINK_PREFIX, '');
+
+    return !context.some(content => content.includes(address));
+  });
+};

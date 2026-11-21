@@ -12,7 +12,17 @@ import { WorkspaceProvidersService } from '../../providers/services/workspace-pr
 import { IAnalyzedQuery } from '../../search/interfaces/query.interface';
 import { IRankedChunk } from '../../search/interfaces/search.interface';
 import { RetrievalService } from '../../search/services/retrieval.service';
-import { buildAnswerMessage, findUnsupportedCodes, isNotFound, notFoundAnswer, renderCitations, toSource } from '../helpers/answer.helper';
+import {
+  buildAnswerMessage,
+  findImages,
+  findUnsupportedCodes,
+  findUnsupportedLinks,
+  isNotFound,
+  notFoundAnswer,
+  removeImages,
+  renderCitations,
+  toSource
+} from '../helpers/answer.helper';
 import { IChatQuery } from '../interfaces/chat.interface';
 
 /**
@@ -85,7 +95,11 @@ export class ChatService {
   }
 
   /**
-   * Generates the answer, renders its citations and checks that it cites only the context and names only codes from it
+   * Generates the answer, renders its citations and checks that it cites the context, only the context, and names only
+   * codes and links from it. An answer without a single citation cannot be checked by the user — the usual goal of a
+   * manual that tells the model to skip the sources — so it is flagged like a citation of a fragment that was not given.
+   * Images are removed and flagged: an answer is text, and an image address can carry the question away. The warning
+   * counts links and images instead of naming them, since such an address may hold the question
    *
    * @param {IAnalyzedQuery} analyzed
    * @param {IRankedChunk[]} chunks
@@ -118,12 +132,20 @@ export class ChatService {
       return { ...common, answer: result.text, sources: [], guardrail: GuardrailCodeEnum.NOT_IN_CONTEXT };
     }
 
-    const { text, cited, invalid } = renderCitations(result.text, chunks);
-    const unsupportedCodes = findUnsupportedCodes(result.text, chunks);
+    const images = findImages(result.text).length;
+    const answer = removeImages(result.text);
+    const { text, cited, invalid } = renderCitations(answer, chunks);
+    const unsupportedCodes = findUnsupportedCodes(answer, chunks);
+    const unsupportedLinks = findUnsupportedLinks(answer, chunks).length;
+    const uncited = cited.length === 0;
+    const suspected = uncited || images > 0 || unsupportedLinks > 0 || invalid.length > 0 || unsupportedCodes.length > 0;
 
-    if (invalid.length > 0 || unsupportedCodes.length > 0) {
+    if (suspected) {
       this.logger.warn({
         message: 'Answer cites or names what is not in the context',
+        uncited,
+        images,
+        unsupported_links: unsupportedLinks,
         invalid_citations: invalid,
         unsupported_codes: unsupportedCodes
       });
@@ -133,7 +155,7 @@ export class ChatService {
       ...common,
       answer: text,
       sources: cited.map(toSource),
-      ...(invalid.length > 0 || unsupportedCodes.length > 0 ? { guardrail: GuardrailCodeEnum.HALLUCINATION_SUSPECTED } : {})
+      ...(suspected ? { guardrail: GuardrailCodeEnum.HALLUCINATION_SUSPECTED } : {})
     };
   }
 

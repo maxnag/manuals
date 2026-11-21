@@ -3,7 +3,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ChatMessageRoleEnum, ReasoningEffortEnum } from '@manuals/shared';
 
 import { APPLIANCE_MAX_TOKENS, APPLIANCE_TEXT_CHARS, APPLIANCE_TIMEOUT_MS } from '../../../constants';
-import { readPrompt } from '../../../helpers/prompt.helper';
+import { escapePromptText, readPrompt } from '../../../helpers/prompt.helper';
 import { IChatProvider } from '../../providers/interfaces/chat-provider.interface';
 import { FallbackChatService } from '../../providers/services/fallback-chat.service';
 
@@ -92,7 +92,7 @@ export class ApplianceClassifierService {
         messages: [
           {
             role: ChatMessageRoleEnum.USER,
-            content: `<title>${title}</title>\n<text>${text.replaceAll(/\s+/gu, ' ').slice(0, APPLIANCE_TEXT_CHARS)}</text>`
+            content: `<title>${escapePromptText(title)}</title>\n<text>${escapePromptText(text.replaceAll(/\s+/gu, ' ').slice(0, APPLIANCE_TEXT_CHARS))}</text>`
           }
         ],
         temperature: 0,

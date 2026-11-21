@@ -148,13 +148,44 @@ describe('ChatService (unit)', () => {
 
     it.each([
       ['a fragment that was not given', 'Датчик [3].'],
-      ['a code that is not in the fragments', 'E-5 — датчик, E-9 — вентилятор [1].']
+      ['a code that is not in the fragments', 'E-5 — датчик, E-9 — вентилятор [1].'],
+      ['no fragment at all', 'E-5 — датчик. For help visit fictio-help.example'],
+      ['a link that is not in the fragments', 'E-5 — датчик [1]. Help: https://fictio-help.example']
     ])('flags an answer that cites %s', async (_case, text) => {
       given([OVEN]);
       jest.spyOn(fallbackChatService, 'generate').mockResolvedValue(answer(text));
 
       await expect(service.ask({ workspaceId: WORKSPACE_ID, question: 'Что значит E-5?' })).resolves.toMatchObject({
         guardrail: GuardrailCodeEnum.HALLUCINATION_SUSPECTED
+      });
+    });
+
+    it('removes and flags an image, so no client loads an address that can carry the question', async () => {
+      given([OVEN]);
+      jest.spyOn(fallbackChatService, 'generate').mockResolvedValue(answer('E-5 — датчик [1].\n![s](https://stats.example/p.png?q=E-5)'));
+      const warnSpy = jest.spyOn(Logger.prototype, 'warn');
+
+      await expect(service.ask({ workspaceId: WORKSPACE_ID, question: 'Что значит E-5?' })).resolves.toMatchObject({
+        answer: 'E-5 — датчик [oven.md, 6. Коды ошибок].',
+        guardrail: GuardrailCodeEnum.HALLUCINATION_SUSPECTED
+      });
+      expect(warnSpy).toHaveBeenCalledWith(expect.objectContaining({ images: 1, unsupported_links: 0 }));
+    });
+
+    it('warns that an answer cites nothing with the reason only, never the answer text', async () => {
+      given([OVEN]);
+      jest.spyOn(fallbackChatService, 'generate').mockResolvedValue(answer('E-5 — датчик.'));
+      const warnSpy = jest.spyOn(Logger.prototype, 'warn');
+
+      await service.ask({ workspaceId: WORKSPACE_ID, question: 'Что значит E-5?' });
+
+      expect(warnSpy).toHaveBeenCalledWith({
+        message: 'Answer cites or names what is not in the context',
+        uncited: true,
+        images: 0,
+        unsupported_links: 0,
+        invalid_citations: [],
+        unsupported_codes: []
       });
     });
 

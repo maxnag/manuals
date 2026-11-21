@@ -14,3 +14,14 @@ import { PROMPTS_DIRECTORY } from '../constants';
  * @returns {string}
  */
 export const readPrompt = (fileName: string): string => readFileSync(path.join(PROMPTS_DIRECTORY, fileName), 'utf8');
+
+/**
+ * Escapes untrusted text (a manual, a title, a question) placed inside the tags of a prompt, so the text cannot close
+ * a tag and pose as instructions or as another fragment
+ *
+ * @param {string} text
+ *
+ * @returns {string}
+ */
+export const escapePromptText = (text: string): string =>
+  text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');

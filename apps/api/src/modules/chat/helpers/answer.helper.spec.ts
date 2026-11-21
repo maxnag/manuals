@@ -1,7 +1,17 @@
 import { ChunkTypeEnum } from '@manuals/shared';
 
 import { IRankedChunk } from '../../search/interfaces/search.interface';
-import { buildAnswerMessage, findUnsupportedCodes, isNotFound, notFoundAnswer, renderCitations, toSource } from './answer.helper';
+import {
+  buildAnswerMessage,
+  findImages,
+  findUnsupportedCodes,
+  findUnsupportedLinks,
+  isNotFound,
+  notFoundAnswer,
+  removeImages,
+  renderCitations,
+  toSource
+} from './answer.helper';
 
 /**
  * Ranked chunk with overrides
@@ -90,5 +100,40 @@ describe('answer.helper (unit)', () => {
 
   it('finds codes of the answer that no fragment contains, accepting model names from the title', () => {
     expect(findUnsupportedCodes('E-5 у Fictio KO60 — датчик; E-7 — вентилятор', [oven])).toEqual(['E7']);
+  });
+
+  describe('images', () => {
+    const answer = 'Eco: Settings → Eco [1].\n\n![status](https://stats.example/p.png?q=How do I) <img src="https://stats.example/i.png">';
+
+    it('finds Markdown and HTML images', () => {
+      expect(findImages(answer)).toEqual(['![status](https://stats.example/p.png?q=How do I)', '<img src="https://stats.example/i.png">']);
+    });
+
+    it('finds none in a text answer, a Markdown link is not an image', () => {
+      expect(findImages('See [the guide](https://fictio.example/guide) [1].')).toEqual([]);
+    });
+
+    it('removes the images and keeps the text', () => {
+      expect(removeImages(answer)).toBe('Eco: Settings → Eco [1].');
+    });
+  });
+
+  describe('findUnsupportedLinks()', () => {
+    const manual = chunk({ content: 'For help visit www.Fictio.example/support or https://fictio.example/manuals.' });
+
+    it.each([
+      ['as the manual prints it', 'See https://fictio.example/manuals.'],
+      ['with a scheme and "www." the manual left out, in another case', 'See https://fictio.example/Support, then call.'],
+      ['with "www." and the scheme added', 'See http://www.fictio.example/support']
+    ])('accepts a link of the fragments %s', (_case, answer) => {
+      expect(findUnsupportedLinks(answer, [manual])).toEqual([]);
+    });
+
+    it('finds a link no fragment has, and one the model filled with the question', () => {
+      expect(findUnsupportedLinks('See https://shop.example/x and https://fictio.example/support?q=E-5', [manual])).toEqual([
+        'https://shop.example/x',
+        'https://fictio.example/support?q=E-5'
+      ]);
+    });
   });
 });
