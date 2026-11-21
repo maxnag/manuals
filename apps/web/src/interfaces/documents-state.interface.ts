@@ -47,6 +47,13 @@ export interface IDocumentsState {
   readonly onUploaded: (document: IDocument) => void;
 
   /**
+   * Gives a manual new categories and puts it on the list as the API returns it
+   *
+   * @var {(id: string, categories: readonly string[]) => Promise<void>}
+   */
+  readonly updateCategories: (id: string, categories: readonly string[]) => Promise<void>;
+
+  /**
    * Deletes a manual and takes it off the list
    *
    * @var {(id: string) => Promise<void>}

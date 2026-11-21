@@ -289,15 +289,40 @@ export class DocumentRepository {
    * @returns {Promise<void>}
    */
   async replaceCategories(workspaceId: string, documentId: string, categories: readonly string[]): Promise<void> {
-    await this.databaseService.transaction(async client => {
-      const stored = await this.upsertCategories(client, workspaceId, categories);
+    await this.databaseService.transaction(async client => this.writeCategories(client, workspaceId, documentId, categories));
+  }
 
-      await client.query('UPDATE documents SET category = $3 WHERE workspace_id = $1 AND id = $2', [
-        workspaceId,
-        documentId,
-        stored[0]?.name
-      ]);
-      await this.linkCategories(client, workspaceId, documentId, stored);
+  /**
+   * Makes the categories, in their order, the only ones of a document of the workspace unless it is being processed,
+   * in one transaction. The row of the document is locked first: the ingestion worker marks a document processing
+   * before it reads its categories, so it either waits for this change and reads the new categories, or has marked
+   * the document already and the change is refused instead of being overwritten when the worker stores its result.
+   * The chunks and their vectors stay
+   *
+   * @param {string} workspaceId
+   * @param {string} documentId
+   * @param {string[]} categories
+   *
+   * @returns {Promise<DocumentStatusEnum | null>} The status of the document, nothing changed when it is processing;
+   * null when the workspace has no such document
+   */
+  async updateCategories(workspaceId: string, documentId: string, categories: readonly string[]): Promise<DocumentStatusEnum | null> {
+    return this.databaseService.transaction(async client => {
+      const { rows } = await client.query<{ status: DocumentStatusEnum }>(
+        'SELECT status FROM documents WHERE workspace_id = $1 AND id = $2 FOR UPDATE',
+        [workspaceId, documentId]
+      );
+      const status = rows[0]?.status;
+
+      if (status === undefined) {
+        return null;
+      }
+
+      if (status !== DocumentStatusEnum.PROCESSING) {
+        await this.writeCategories(client, workspaceId, documentId, categories);
+      }
+
+      return status;
     });
   }
 
@@ -482,6 +507,27 @@ export class DocumentRepository {
     );
 
     return rows;
+  }
+
+  /**
+   * Stores the categories the workspace does not have yet and makes the given ones the only ones of the document
+   *
+   * @param {PoolClient} client
+   * @param {string} workspaceId
+   * @param {string} documentId
+   * @param {string[]} categories
+   *
+   * @returns {Promise<void>}
+   */
+  private async writeCategories(client: PoolClient, workspaceId: string, documentId: string, categories: readonly string[]): Promise<void> {
+    const stored = await this.upsertCategories(client, workspaceId, categories);
+
+    await client.query('UPDATE documents SET category = $3, updated_at = now() WHERE workspace_id = $1 AND id = $2', [
+      workspaceId,
+      documentId,
+      stored[0]?.name
+    ]);
+    await this.linkCategories(client, workspaceId, documentId, stored);
   }
 
   /**

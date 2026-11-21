@@ -116,3 +116,16 @@ export interface IDocumentUpload {
    */
   readonly languages?: string;
 }
+
+/**
+ * Body of PATCH /api/documents/:id: what can be changed without indexing the manual again
+ */
+export interface IDocumentUpdate {
+  /**
+   * The new categories, replacing all of them, in the order they are shown in: 1 to DOCUMENT_CATEGORIES_MAX, without
+   * commas; compared case-insensitively with the categories the workspace has
+   *
+   * @var {string[]}
+   */
+  readonly categories: readonly string[];
+}

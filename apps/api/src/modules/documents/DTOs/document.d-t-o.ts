@@ -74,6 +74,33 @@ export class DocumentUploadDTO {
 }
 
 /**
+ * Body of PATCH /api/documents/:id
+ */
+export class DocumentUpdateDTO {
+  /**
+   * The new categories of the manual, in the order they are shown in
+   *
+   * @var {string[]}
+   */
+  @ApiProperty({
+    type: [String],
+    description:
+      `1 to ${DOCUMENT_CATEGORIES_MAX} categories replacing all of them; their order is only the order they are shown in. ` +
+      'Compared case-insensitively with the categories the workspace has, which keep their spelling',
+    example: ['oven', 'kitchen']
+  })
+  @Transform(toCategoryList)
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(DOCUMENT_CATEGORIES_MAX)
+  @IsString({ each: true })
+  @IsNotEmpty({ each: true })
+  @MaxLength(CHAT_CATEGORY_MAX_LENGTH, { each: true })
+  @Matches(CATEGORY_NAME_PATTERN, { each: true, message: `each value in $property must not contain "${DOCUMENT_CATEGORY_SEPARATOR}"` })
+  readonly categories!: string[];
+}
+
+/**
  * Query of GET /api/documents/:id/file
  */
 export class DocumentFileQueryDTO {

@@ -3,7 +3,7 @@ import { validate } from 'class-validator';
 
 import { CHAT_CATEGORY_MAX_LENGTH, DOCUMENT_CATEGORIES_MAX, DOCUMENT_SOURCE_FILE_MAX_LENGTH } from '@manuals/shared';
 
-import { DocumentFileQueryDTO, DocumentUploadDTO } from './document.d-t-o';
+import { DocumentFileQueryDTO, DocumentUpdateDTO, DocumentUploadDTO } from './document.d-t-o';
 
 /**
  * Properties that fail validation of a plain object, as the ValidationPipe would reject them
@@ -19,6 +19,38 @@ describe('document DTOs (unit)', () => {
 
     it.each(['maybe', 'yes', ''])('refuses download=%p', async download => {
       await expect(invalidPropertiesOf(DocumentFileQueryDTO, { download })).resolves.toEqual(['download']);
+    });
+  });
+
+  describe('DocumentUpdateDTO', () => {
+    it.each([
+      ['one category', { categories: ['oven'] }],
+      [
+        'as many categories as a manual may have',
+        { categories: Array.from({ length: DOCUMENT_CATEGORIES_MAX }, (_, index) => `c${index}`) }
+      ],
+      ['the longest category', { categories: ['c'.repeat(CHAT_CATEGORY_MAX_LENGTH)] }]
+    ])('accepts %s', async (_case, plain) => {
+      await expect(invalidPropertiesOf(DocumentUpdateDTO, plain)).resolves.toEqual([]);
+    });
+
+    it.each([
+      ['no categories', {}],
+      ['an empty list', { categories: [] }],
+      ['a category of spaces only', { categories: ['oven', '   '] }],
+      ['a category with a comma', { categories: ['oven, kitchen'] }],
+      ['a category over the limit', { categories: ['c'.repeat(CHAT_CATEGORY_MAX_LENGTH + 1)] }],
+      [
+        'more categories than a manual may have',
+        { categories: Array.from({ length: DOCUMENT_CATEGORIES_MAX + 1 }, (_, index) => `c${index}`) }
+      ],
+      ['a category that is not a string', { categories: [42] }]
+    ])('refuses %s', async (_case, plain) => {
+      await expect(invalidPropertiesOf(DocumentUpdateDTO, plain)).resolves.toEqual(['categories']);
+    });
+
+    it('trims every category', () => {
+      expect(plainToInstance(DocumentUpdateDTO, { categories: [' oven ', 'kitchen'] }).categories).toEqual(['oven', 'kitchen']);
     });
   });
 

@@ -319,12 +319,64 @@ describe('DocumentRepository (unit)', () => {
 
         expect(callOf('INSERT INTO categories')?.[1]).toEqual([WORKSPACE_ID, ['tv', 'kitchen']]);
         expect(callOf('UPDATE documents SET category')).toEqual([
-          'UPDATE documents SET category = $3 WHERE workspace_id = $1 AND id = $2',
+          'UPDATE documents SET category = $3, updated_at = now() WHERE workspace_id = $1 AND id = $2',
           [WORKSPACE_ID, DOCUMENT_ID, 'TV']
         ]);
         expect(callOf('DELETE FROM document_categories')?.[1]).toEqual([WORKSPACE_ID, DOCUMENT_ID]);
         expect(callOf('INSERT INTO document_categories')?.[1]).toEqual([WORKSPACE_ID, DOCUMENT_ID, ['7', '8']]);
         expect(callOf('chunks')).toBeUndefined();
+      });
+    });
+
+    describe('updateCategories', () => {
+      /**
+       * Makes the locked row of the document have the status, or makes the document missing
+       *
+       * @param {DocumentStatusEnum | null} status
+       *
+       * @returns {void}
+       */
+      const lockedStatus = (status: DocumentStatusEnum | null): void => {
+        const answer = clientQuerySpy.getMockImplementation();
+        const rows = status === null ? [] : [{ status }];
+
+        clientQuerySpy.mockImplementation((sql: string, values?: unknown[]) =>
+          sql.includes('FOR UPDATE') ? Promise.resolve(result(rows)) : (answer?.(sql, values) as never)
+        );
+      };
+
+      it('locks the row of the document of the workspace first, then makes the categories, in their order, its only ones', async () => {
+        lockedStatus(DocumentStatusEnum.READY);
+
+        await expect(repository.updateCategories(WORKSPACE_ID, DOCUMENT_ID, ['tv', 'kitchen'])).resolves.toBe(DocumentStatusEnum.READY);
+        expect(clientQuerySpy.mock.calls[0]).toEqual([
+          'SELECT status FROM documents WHERE workspace_id = $1 AND id = $2 FOR UPDATE',
+          [WORKSPACE_ID, DOCUMENT_ID]
+        ]);
+        expect(callOf('UPDATE documents SET category')?.[1]).toEqual([WORKSPACE_ID, DOCUMENT_ID, 'TV']);
+        expect(callOf('INSERT INTO document_categories')?.[1]).toEqual([WORKSPACE_ID, DOCUMENT_ID, ['7', '8']]);
+        expect(callOf('chunks')).toBeUndefined();
+      });
+
+      it.each([DocumentStatusEnum.PENDING, DocumentStatusEnum.FAILED])('changes the categories of a %s document', async status => {
+        lockedStatus(status);
+
+        await expect(repository.updateCategories(WORKSPACE_ID, DOCUMENT_ID, ['tv'])).resolves.toBe(status);
+        expect(callOf('INSERT INTO document_categories')).toBeDefined();
+      });
+
+      it('changes nothing for a document being processed and says so', async () => {
+        lockedStatus(DocumentStatusEnum.PROCESSING);
+
+        await expect(repository.updateCategories(WORKSPACE_ID, DOCUMENT_ID, ['tv'])).resolves.toBe(DocumentStatusEnum.PROCESSING);
+        expect(clientQuerySpy).toHaveBeenCalledTimes(1);
+      });
+
+      it('gives null and changes nothing when the workspace has no such document', async () => {
+        lockedStatus(null);
+
+        await expect(repository.updateCategories(WORKSPACE_ID, DOCUMENT_ID, ['tv'])).resolves.toBeNull();
+        expect(clientQuerySpy).toHaveBeenCalledTimes(1);
       });
     });
 

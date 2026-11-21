@@ -290,6 +290,44 @@ describe('DocumentsService (unit)', () => {
     });
   });
 
+  describe('update()', () => {
+    it('changes the categories of a document of the workspace and returns it as it is now', async () => {
+      const document = { ...documentOf('doc-1', DocumentStatusEnum.READY), categories: ['Kitchen', 'oven'] };
+      const updateSpy = jest.spyOn(documentRepository, 'updateCategories').mockResolvedValue(DocumentStatusEnum.READY);
+      const logSpy = jest.spyOn(Logger.prototype, 'log');
+
+      jest.spyOn(documentRepository, 'findById').mockResolvedValue(document);
+
+      await expect(service.update(WORKSPACE_ID, 'doc-1', { categories: ['kitchen', 'oven'] })).resolves.toBe(document);
+      expect(updateSpy).toHaveBeenCalledWith(WORKSPACE_ID, 'doc-1', ['kitchen', 'oven']);
+      expect(logSpy).toHaveBeenCalledWith({ message: 'Document categories changed', document_id: 'doc-1', categories: 2 });
+    });
+
+    it('changes a queued document: its job reads the categories when it starts', async () => {
+      jest.spyOn(documentRepository, 'updateCategories').mockResolvedValue(DocumentStatusEnum.PENDING);
+      jest.spyOn(documentRepository, 'findById').mockResolvedValue(documentOf('doc-1', DocumentStatusEnum.PENDING));
+
+      await expect(service.update(WORKSPACE_ID, 'doc-1', { categories: ['oven'] })).resolves.toMatchObject({ id: 'doc-1' });
+    });
+
+    it('answers 404 for a document the workspace does not have', async () => {
+      jest.spyOn(documentRepository, 'updateCategories').mockResolvedValue(null);
+
+      await expect(service.update(WORKSPACE_ID, 'doc-2', { categories: ['oven'] })).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('refuses a document being processed with 409, logging no change', async () => {
+      const logSpy = jest.spyOn(Logger.prototype, 'log');
+
+      jest.spyOn(documentRepository, 'updateCategories').mockResolvedValue(DocumentStatusEnum.PROCESSING);
+
+      await expect(service.update(WORKSPACE_ID, 'doc-1', { categories: ['oven'] })).rejects.toThrow(
+        'The document is being processed, change its categories when processing ends'
+      );
+      expect(logSpy).not.toHaveBeenCalled();
+    });
+  });
+
   describe('delete()', () => {
     it('removes the queued job of a pending document, then the document and its file', async () => {
       const removeSpy = jest.spyOn(ingestionQueue, 'remove');

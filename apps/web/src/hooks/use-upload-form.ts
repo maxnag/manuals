@@ -1,8 +1,8 @@
 import { type DragEvent, type SubmitEvent, useState } from 'react';
 
-import { DOCUMENT_CATEGORIES_MAX, type ICategory, type IDocument } from '@manuals/shared';
+import type { IDocument } from '@manuals/shared';
 
-import { categoryKey, findCategory } from '../client/category-rank';
+import { categoriesToSend } from '../client/category-rank';
 import { uploadDocument } from '../client/documents-api';
 import { validateUploadFile } from '../client/upload-validation';
 import type { IUploadFormState, UploadFieldType } from '../interfaces/upload-form.interface';
@@ -12,33 +12,6 @@ import { useCategories } from './use-categories';
  * Text of every field of a fresh form
  */
 const EMPTY_VALUES: Readonly<Record<UploadFieldType, string>> = { title: '', languages: '' };
-
-/**
- * Categories to send: the chosen ones and the typed text when it is the name of an existing category, under its
- * stored spelling. Typed text that names no category is refused rather than created: "wa" left in the field means
- * "washing" not picked yet far more often than a new category "wa"; a new one is chosen with Enter or its chip
- *
- * @param {readonly string[]} chosen
- * @param {string} typed
- * @param {readonly ICategory[]} known Every category of the workspace
- *
- * @returns {string[] | string} The categories, or why the form cannot be sent
- */
-const categoriesToSend = (chosen: readonly string[], typed: string, known: readonly ICategory[]): string[] | string => {
-  const text = typed.trim();
-
-  if (!text || chosen.some(name => categoryKey(name) === categoryKey(text))) {
-    return chosen.length > 0 ? [...chosen] : 'Add at least one category';
-  }
-
-  const existing = findCategory(known, text);
-
-  if (!existing) {
-    return `Press Enter to add "${text}" as a new category, or pick one of the suggestions`;
-  }
-
-  return chosen.length < DOCUMENT_CATEGORIES_MAX ? [...chosen, existing.category] : [...chosen];
-};
 
 /**
  * State of the PDF upload form: the form is locked while a file is being sent or a manual is still processing, so

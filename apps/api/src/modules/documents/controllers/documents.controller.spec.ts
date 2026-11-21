@@ -170,6 +170,21 @@ describe('DocumentsController (unit)', () => {
     });
   });
 
+  describe('update', () => {
+    it("changes the categories of a document of the session's workspace, trimmed", async () => {
+      const updateSpy = jest.spyOn(documentsService, 'update').mockResolvedValue(DOCUMENT);
+
+      await expect(controller.update(DOCUMENT_ID, { categories: [' oven ', 'kitchen'] }, WORKSPACE_ID)).resolves.toBe(DOCUMENT);
+      expect(updateSpy).toHaveBeenCalledWith(WORKSPACE_ID, DOCUMENT_ID, { categories: ['oven', 'kitchen'] });
+    });
+
+    it('lets 409 through for a document that is processing', async () => {
+      jest.spyOn(documentsService, 'update').mockRejectedValue(new ConflictException());
+
+      await expect(controller.update(DOCUMENT_ID, { categories: ['oven'] }, WORKSPACE_ID)).rejects.toBeInstanceOf(ConflictException);
+    });
+  });
+
   describe('delete', () => {
     it("deletes a document of the session's workspace", async () => {
       const deleteSpy = jest.spyOn(documentsService, 'delete').mockResolvedValue();

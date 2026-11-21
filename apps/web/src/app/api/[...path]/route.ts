@@ -179,4 +179,4 @@ const handle = async (request: NextRequest, context: RouteContext<'/api/[...path
   }
 };
 
-export { handle as GET, handle as POST, handle as PUT, handle as DELETE };
+export { handle as GET, handle as POST, handle as PUT, handle as PATCH, handle as DELETE };

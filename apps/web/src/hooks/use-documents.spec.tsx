@@ -129,6 +129,39 @@ describe('useDocuments (unit)', () => {
     expect(result.current.uploadFormKey).toBe(0);
   });
 
+  it('gives a manual new categories: the list shows it as the API returns it, and the categories are read again', async () => {
+    api.documents = [doc({ id: 'a', categories: ['oven'] }), doc({ id: 'b' })];
+    const { result } = renderHook(() => ({ documents: useDocuments(), categories: useCategories() }), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>{children}</SWRConfig>
+      )
+    });
+    const categoryReads = (): number => jest.mocked(request).mock.calls.filter(([path]) => path === 'categories').length;
+
+    await waitFor(() => expect(result.current.documents.isLoading).toBe(false));
+    await waitFor(() => expect(categoryReads()).toBe(1));
+    jest.mocked(request).mockResolvedValueOnce(doc({ id: 'a', categories: ['Kitchen', 'oven'] }));
+
+    await act(async () => result.current.documents.updateCategories('a', ['kitchen', 'oven']));
+
+    expect(request).toHaveBeenCalledWith(
+      'documents/a',
+      expect.objectContaining({ method: 'PATCH', body: '{"categories":["kitchen","oven"]}' })
+    );
+    expect(result.current.documents.documents?.map(document => document.categories)).toEqual([['Kitchen', 'oven'], ['oven']]);
+    expect(categoryReads()).toBe(2);
+  });
+
+  it('keeps the list when new categories are refused, and passes the reason on', async () => {
+    api.documents = [doc({ id: 'a', categories: ['oven'] })];
+    const { result } = await renderDocuments();
+
+    jest.mocked(request).mockRejectedValueOnce(new RequestError(409, 'The document is being processed'));
+
+    await act(async () => expect(result.current.updateCategories('a', ['hob'])).rejects.toThrow('The document is being processed'));
+    expect(result.current.documents?.[0]?.categories).toEqual(['oven']);
+  });
+
   it('deletes a manual and takes it off the list', async () => {
     api.documents = [doc({ id: 'a' }), doc({ id: 'b' })];
     const { result } = await renderDocuments();

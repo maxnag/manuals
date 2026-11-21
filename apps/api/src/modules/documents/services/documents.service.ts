@@ -12,7 +12,7 @@ import {
 } from '@nestjs/common';
 import { Queue } from 'bullmq';
 
-import { DocumentStatusEnum, IDocument, IDocumentUpload } from '@manuals/shared';
+import { DocumentStatusEnum, IDocument, IDocumentUpdate, IDocumentUpload } from '@manuals/shared';
 
 import {
   DOCUMENT_FILE_CACHE_CONTROL,
@@ -222,6 +222,36 @@ export class DocumentsService {
    */
   findAll(workspaceId: string): Promise<IDocument[]> {
     return this.documentRepository.findAll(workspaceId);
+  }
+
+  /**
+   * Changes the categories of a document without indexing it again: they never reach the embedded text. A document
+   * being processed is refused, as for a delete: the running job would overwrite the change with the categories it
+   * read when it started; a queued one takes the new categories, its job reads them when it starts
+   *
+   * @param {string} workspaceId
+   * @param {string} documentId
+   * @param {IDocumentUpdate} update
+   *
+   * @throws {NotFoundException} If the workspace has no such document
+   * @throws {ConflictException} If the document is being processed
+   *
+   * @returns {Promise<IDocument>} The document with its new categories
+   */
+  async update(workspaceId: string, documentId: string, update: IDocumentUpdate): Promise<IDocument> {
+    const status = await this.documentRepository.updateCategories(workspaceId, documentId, update.categories);
+
+    if (status === null) {
+      throw new NotFoundException('Document not found');
+    }
+
+    if (status === DocumentStatusEnum.PROCESSING) {
+      throw new ConflictException('The document is being processed, change its categories when processing ends');
+    }
+
+    this.logger.log({ message: 'Document categories changed', document_id: documentId, categories: update.categories.length });
+
+    return this.findOne(workspaceId, documentId);
   }
 
   /**

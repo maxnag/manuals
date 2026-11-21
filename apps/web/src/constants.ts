@@ -74,9 +74,10 @@ export const BFF_RESOURCES: ReadonlySet<string> = new Set(['documents', 'chat', 
 export const BFF_MAX_PATH_SEGMENTS = 3;
 
 /**
- * Methods whose request body the BFF forwards: uploads and questions (POST), stored API keys (PUT)
+ * Methods whose request body the BFF forwards: uploads and questions (POST), stored API keys (PUT),
+ * new categories of a manual (PATCH)
  */
-export const BFF_METHODS_WITH_BODY: ReadonlySet<string> = new Set(['POST', 'PUT']);
+export const BFF_METHODS_WITH_BODY: ReadonlySet<string> = new Set(['POST', 'PUT', 'PATCH']);
 
 /**
  * Request headers forwarded to the API: the multipart boundary of an upload lives in content-type; range, if-range and

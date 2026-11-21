@@ -1,4 +1,4 @@
-import { deleteDocument, listDocuments, readDocument, uploadDocument } from './documents-api';
+import { deleteDocument, listDocuments, readDocument, updateDocument, uploadDocument } from './documents-api';
 import { request } from './request';
 import { RequestError } from './request-error';
 
@@ -81,6 +81,17 @@ describe('documents-api (unit)', () => {
       await uploadDocument(FILE, { categories: ['oven'] });
 
       expect(jest.mocked(request).mock.calls[0]?.[1]).not.toHaveProperty('headers');
+    });
+  });
+
+  it('updateDocument sends the new categories as JSON with PATCH and gives the manual back', async () => {
+    jest.mocked(request).mockResolvedValue({ id: 'd1', categories: ['Kitchen', 'oven'] });
+
+    await expect(updateDocument('d1', { categories: ['kitchen', 'oven'] })).resolves.toEqual({ id: 'd1', categories: ['Kitchen', 'oven'] });
+    expect(request).toHaveBeenCalledWith('documents/d1', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: '{"categories":["kitchen","oven"]}'
     });
   });
 

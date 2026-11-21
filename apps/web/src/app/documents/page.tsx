@@ -9,12 +9,12 @@ import { useDocuments } from '../../hooks/use-documents';
 import { useProviderSettings } from '../../hooks/use-provider-settings';
 
 /**
- * "My manuals": upload, processing state and delete; the list, its polling and the form reset live in useDocuments
+ * "My manuals": upload, processing state, categories and delete; the list, its polling and the form reset live in useDocuments
  *
  * @returns {ReactNode}
  */
 const DocumentsPage = (): ReactNode => {
-  const { documents, error, isLoading, processing, uploadFormKey, onUploaded, remove, retry } = useDocuments();
+  const { documents, error, isLoading, processing, uploadFormKey, onUploaded, updateCategories, remove, retry } = useDocuments();
   const { keyRequired } = useProviderSettings();
 
   return (
@@ -39,7 +39,7 @@ const DocumentsPage = (): ReactNode => {
 
       {isLoading && <p className="text-sm text-zinc-500">Loading…</p>}
       {documents?.length === 0 && <p className="text-sm text-zinc-500">No manuals yet — upload a PDF to start asking questions.</p>}
-      {documents && documents.length > 0 && <DocumentList documents={documents} onDelete={remove} />}
+      {documents && documents.length > 0 && <DocumentList documents={documents} onUpdateCategories={updateCategories} onDelete={remove} />}
     </div>
   );
 };

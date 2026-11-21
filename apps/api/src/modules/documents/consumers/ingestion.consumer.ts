@@ -65,7 +65,9 @@ export class IngestionConsumer extends WorkerHost {
   }
 
   /**
-   * Ingests the uploaded file of the job's document
+   * Ingests the uploaded file of the job's document. The document is marked processing before its categories are read:
+   * a change of categories locks the document, so it either finishes first and is read here, or sees the document
+   * processing and is refused, never lost under the categories this job stores
    *
    * @param {Job<IIngestionJob>} job
    *
@@ -75,6 +77,9 @@ export class IngestionConsumer extends WorkerHost {
    */
   private async ingest(job: Job<IIngestionJob>): Promise<void> {
     const { workspaceId, documentId, languages } = job.data;
+
+    await this.documentRepository.updateStatus(workspaceId, documentId, DocumentStatusEnum.PROCESSING);
+
     const document = await this.documentRepository.findById(workspaceId, documentId);
 
     if (document === null) {
@@ -82,8 +87,6 @@ export class IngestionConsumer extends WorkerHost {
 
       return;
     }
-
-    await this.documentRepository.updateStatus(workspaceId, documentId, DocumentStatusEnum.PROCESSING);
 
     const report = await this.ingestionService.ingest({
       sourceFile: document.source_file,

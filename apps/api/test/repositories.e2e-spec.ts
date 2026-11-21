@@ -467,6 +467,113 @@ describe('Ingestion repositories (e2e, rag_test)', () => {
         await expect(documentRepository.countUnembedded(DEFAULT_WORKSPACE_ID, modelId)).resolves.toBe(0);
       });
 
+      describe('updateCategories', () => {
+        /**
+         * Whether the promise settles within the time: a statement waiting for a row lock does not
+         *
+         * @param {Promise<unknown>} promise
+         * @param {number} ms
+         *
+         * @returns {Promise<boolean>}
+         */
+        const settlesWithin = async (promise: Promise<unknown>, ms: number): Promise<boolean> =>
+          Promise.race([promise.then(() => true), new Promise<boolean>(resolve => setTimeout(() => resolve(false), ms))]);
+
+        /**
+         * updated_at of a document
+         *
+         * @param {string} documentId
+         *
+         * @returns {Promise<Date>}
+         */
+        const updatedAtOf = async (documentId: string): Promise<Date> =>
+          (await databaseService.query<{ updated_at: Date }>('SELECT updated_at FROM documents WHERE id = $1', [documentId])).rows[0]
+            ?.updated_at as Date;
+
+        it('makes the categories, in their order and stored spelling, the only ones of the document, keeps its chunks and vectors and marks it updated', async () => {
+          await documentRepository.replace(replacement({ sourceFile: 'hob.md', categories: ['Kitchen'], fileHash: 'other-hash' }));
+          const documentId = await documentRepository.replace(replacement({ categories: ['oven'] }));
+          const updatedAt = await updatedAtOf(documentId);
+
+          await expect(documentRepository.updateCategories(DEFAULT_WORKSPACE_ID, documentId, ['kitchen', 'Bosch', 'OVEN'])).resolves.toBe(
+            DocumentStatusEnum.READY
+          );
+          await expect(documentRepository.findById(DEFAULT_WORKSPACE_ID, documentId)).resolves.toMatchObject({
+            categories: ['Kitchen', 'Bosch', 'oven'],
+            chunk_count: 2
+          });
+          await expect(documentRepository.countUnembedded(DEFAULT_WORKSPACE_ID, modelId)).resolves.toBe(0);
+          await expect(categoryNames(DEFAULT_WORKSPACE_ID)).resolves.toEqual(['Bosch', 'Kitchen', 'oven']);
+          expect((await updatedAtOf(documentId)).getTime()).toBeGreaterThan(updatedAt.getTime());
+        });
+
+        it('changes nothing for a document being processed and gives its status', async () => {
+          const documentId = await documentRepository.replace(replacement({ categories: ['oven'] }));
+
+          await documentRepository.updateStatus(DEFAULT_WORKSPACE_ID, documentId, DocumentStatusEnum.PROCESSING);
+
+          await expect(documentRepository.updateCategories(DEFAULT_WORKSPACE_ID, documentId, ['hob'])).resolves.toBe(
+            DocumentStatusEnum.PROCESSING
+          );
+          await expect(categoriesOf(documentId)).resolves.toEqual(['oven']);
+          await expect(categoryNames(DEFAULT_WORKSPACE_ID)).resolves.toEqual(['oven']);
+        });
+
+        it('gives null for a document of another workspace and changes nothing in either', async () => {
+          const documentId = await documentRepository.replace(replacement({ categories: ['oven'] }));
+
+          await expect(documentRepository.updateCategories(OTHER_WORKSPACE_ID, documentId, ['secret'])).resolves.toBeNull();
+          await expect(categoriesOf(documentId)).resolves.toEqual(['oven']);
+          await expect(categoryNames(OTHER_WORKSPACE_ID)).resolves.toEqual([]);
+        });
+
+        it('waits for a worker that is marking the document processing, then refuses instead of being overwritten', async () => {
+          const documentId = await documentRepository.replace(replacement({ categories: ['oven'] }));
+          const worker = await databaseService.pool.connect();
+
+          try {
+            await worker.query('BEGIN');
+            await worker.query('UPDATE documents SET status = $2 WHERE id = $1', [documentId, DocumentStatusEnum.PROCESSING]);
+
+            const change = documentRepository.updateCategories(DEFAULT_WORKSPACE_ID, documentId, ['hob']);
+
+            await expect(settlesWithin(change, 300)).resolves.toBe(false);
+
+            await worker.query('COMMIT');
+
+            await expect(change).resolves.toBe(DocumentStatusEnum.PROCESSING);
+            await expect(categoriesOf(documentId)).resolves.toEqual(['oven']);
+          } finally {
+            worker.release();
+          }
+        });
+
+        it('makes the worker wait until the change is stored, so the worker reads the new categories', async () => {
+          const documentId = await documentRepository.replace(replacement({ categories: ['oven'] }));
+          const change = await databaseService.pool.connect();
+
+          try {
+            await change.query('BEGIN');
+            await change.query('SELECT status FROM documents WHERE id = $1 FOR UPDATE', [documentId]);
+            await change.query('DELETE FROM document_categories WHERE document_id = $1', [documentId]);
+
+            const marking = documentRepository.updateStatus(DEFAULT_WORKSPACE_ID, documentId, DocumentStatusEnum.PROCESSING);
+
+            await expect(settlesWithin(marking, 300)).resolves.toBe(false);
+
+            await change.query('COMMIT');
+            await marking;
+          } finally {
+            change.release();
+          }
+
+          await expect(documentRepository.findById(DEFAULT_WORKSPACE_ID, documentId)).resolves.toMatchObject({
+            status: DocumentStatusEnum.PROCESSING,
+            categories: []
+          });
+        });
+      });
+
       it('stores the kind of product of a version and gives it back with the document and its state', async () => {
         const documentId = await documentRepository.replace(replacement({ appliance: 'oven' }));
 

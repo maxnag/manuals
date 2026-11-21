@@ -8,6 +8,7 @@ import {
   HttpStatus,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Query,
   Res,
@@ -37,14 +38,14 @@ import {
 } from '@nestjs/swagger';
 import type { Response } from 'express';
 
-import { DOCUMENT_UPLOAD_MAX_BYTES, IDocument } from '@manuals/shared';
+import { DOCUMENT_CATEGORIES_MAX, DOCUMENT_UPLOAD_MAX_BYTES, IDocument } from '@manuals/shared';
 
 import { DOCUMENT_FILE_CONTENT_TYPE } from '../../../constants';
 import { categoryList } from '../../../helpers/category.helper';
 import { RequestId } from '../../session/decorators/request-id.decorator';
 import { WorkspaceId } from '../../session/decorators/workspace-id.decorator';
 import { WorkspaceGuard } from '../../session/guards/workspace.guard';
-import { DocumentFileQueryDTO, DocumentUploadDTO } from '../DTOs/document.d-t-o';
+import { DocumentFileQueryDTO, DocumentUpdateDTO, DocumentUploadDTO } from '../DTOs/document.d-t-o';
 import { DocumentsService } from '../services/documents.service';
 
 /**
@@ -78,10 +79,15 @@ export class DocumentsController {
   @ApiBody({
     schema: {
       type: 'object',
-      required: ['file', 'category'],
+      required: ['file', 'categories'],
       properties: {
         file: { type: 'string', format: 'binary', description: 'PDF, up to 50 MB' },
-        category: { type: 'string', example: 'induction_hob' },
+        categories: {
+          type: 'array',
+          items: { type: 'string' },
+          example: ['induction_hob', 'kitchen'],
+          description: `1 to ${DOCUMENT_CATEGORIES_MAX} categories, the field repeated for each`
+        },
         title: { type: 'string', example: 'Electrolux EIV63440BW' },
         languages: { type: 'string', example: 'en,uk', description: 'Languages to keep from a multilingual manual' }
       }
@@ -191,6 +197,31 @@ export class DocumentsController {
     response.status(answer.status).set(answer.headers);
 
     return answer.file ?? undefined;
+  }
+
+  /**
+   * Changes the categories of a document
+   *
+   * @param {string} id
+   * @param {DocumentUpdateDTO} body
+   * @param {string} workspaceId
+   *
+   * @returns {Promise<IDocument>}
+   */
+  @Patch(':id')
+  @ApiOperation({
+    summary: 'Change the categories of a document',
+    description:
+      'Replaces all categories of the document with the given ones at once; the document is not indexed again, its chunks and embeddings stay'
+  })
+  @ApiOkResponse({ description: 'The document with its new categories' })
+  @ApiBadRequestResponse({
+    description: `No category, more than ${DOCUMENT_CATEGORIES_MAX}, or an empty, too long or comma-containing one`
+  })
+  @ApiNotFoundResponse({ description: 'No such document in this workspace' })
+  @ApiConflictResponse({ description: 'The document is being processed; change its categories when processing ends' })
+  update(@Param('id', ParseUUIDPipe) id: string, @Body() body: DocumentUpdateDTO, @WorkspaceId() workspaceId: string): Promise<IDocument> {
+    return this.documentsService.update(workspaceId, id, { categories: categoryList(body.categories) });
   }
 
   /**

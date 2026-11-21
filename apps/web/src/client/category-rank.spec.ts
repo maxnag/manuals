@@ -1,6 +1,6 @@
 import type { ICategory } from '@manuals/shared';
 
-import { categoryKey, findCategory, rankCategories } from './category-rank';
+import { categoriesToSend, categoryKey, findCategory, rankCategories } from './category-rank';
 
 /**
  * Category with the number of its manuals
@@ -70,6 +70,28 @@ describe('category-rank (unit)', () => {
       rankCategories(categories, '', 8);
 
       expect(categories.map(({ category: name }) => name)).toEqual(['a', 'b']);
+    });
+  });
+
+  describe('categoriesToSend', () => {
+    const known = [category('Kitchen', 3), category('oven')];
+
+    it.each([
+      ['the chosen ones when nothing is typed', ['oven'], '  ', ['oven']],
+      ['typed text naming a category, under its stored spelling, after the chosen ones', ['oven'], ' kitchen ', ['oven', 'Kitchen']],
+      ['typed text alone when it names a category', [], 'KITCHEN', ['Kitchen']],
+      ['a chosen category once when the text repeats it', ['new tag'], 'NEW TAG', ['new tag']],
+      ['no more than the limit', ['a', 'b', 'c', 'd', 'e'], 'oven', ['a', 'b', 'c', 'd', 'e']]
+    ])('gives %s', (_case, chosen, typed, expected) => {
+      expect(categoriesToSend(chosen, typed, known)).toEqual(expected);
+    });
+
+    it('refuses typed text that names no category, rather than creating one from a few letters', () => {
+      expect(categoriesToSend(['oven'], 'wa', known)).toBe('Press Enter to add "wa" as a new category, or pick one of the suggestions');
+    });
+
+    it('asks for a category when there is none', () => {
+      expect(categoriesToSend([], '', known)).toBe('Add at least one category');
     });
   });
 });

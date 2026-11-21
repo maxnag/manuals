@@ -93,6 +93,17 @@ describe('IngestionConsumer (unit)', () => {
       );
     });
 
+    it('marks the document processing before it reads its categories, so a change of categories is either read or refused, never lost', async () => {
+      const statusSpy = jest.spyOn(documentRepository, 'updateStatus');
+      const findSpy = jest.spyOn(documentRepository, 'findById');
+
+      jest.spyOn(ingestionService, 'ingest').mockResolvedValue(reportOf(IngestOutcomeEnum.INGESTED));
+
+      await consumer.process(jobOf());
+
+      expect(statusSpy.mock.invocationCallOrder[0]).toBeLessThan(findSpy.mock.invocationCallOrder[0] ?? 0);
+    });
+
     it('does not mark failed a document whose chunks are all embedded already: the ingestion left it ready — the reindex after a key change', async () => {
       const statusSpy = jest.spyOn(documentRepository, 'updateStatus');
 
