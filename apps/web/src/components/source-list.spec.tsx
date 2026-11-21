@@ -16,7 +16,8 @@ const source = (overrides: Partial<ISource> = {}): ISource => ({
   source_file: 'oven.pdf',
   page: 12,
   section: '6. Error codes',
-  category: 'oven',
+  categories: ['oven'],
+  appliance: null,
   language: 'uk',
   score: 0.734,
   ...overrides
@@ -24,12 +25,31 @@ const source = (overrides: Partial<ISource> = {}): ISource => ({
 
 describe('SourceList (unit)', () => {
   it('lists file, place, language and score of every source', () => {
-    render(<SourceList sources={[source(), source({ source_file: 'hob.md', page: null, section: 'Child lock', language: null })]} />);
+    render(
+      <SourceList
+        sources={[source(), source({ source_file: 'hob.md', page: null, section: 'Child lock', language: null })]}
+        askedWithin={[]}
+      />
+    );
 
     expect(screen.getAllByRole('listitem')).toHaveLength(2);
     expect(screen.getByText('oven.pdf')).toBeInTheDocument();
     expect(screen.getByText('p. 12')).toBeInTheDocument();
     expect(screen.getByTitle('Fragment language: Ukrainian')).toHaveTextContent('uk');
     expect(screen.getByText('Child lock')).toBeInTheDocument();
+  });
+
+  it('shows the categories of the manual of a source', () => {
+    render(<SourceList sources={[source({ categories: ['Kitchen', 'oven'] })]} askedWithin={[]} />);
+
+    expect(screen.getByText('Kitchen')).toHaveAttribute('title', 'Category of the manual');
+    expect(screen.getByText('oven')).toHaveAttribute('title', 'Category of the manual');
+  });
+
+  it('leaves out the categories the question was asked within, whatever their case', () => {
+    render(<SourceList sources={[source({ categories: ['Kitchen', 'oven'] })]} askedWithin={['kitchen']} />);
+
+    expect(screen.queryByText('Kitchen')).not.toBeInTheDocument();
+    expect(screen.getByText('oven')).toBeInTheDocument();
   });
 });

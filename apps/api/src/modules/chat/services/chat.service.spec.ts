@@ -22,7 +22,8 @@ const OVEN: IRankedChunk = {
   documentId: 'doc',
   sourceFile: 'oven.md',
   title: 'Oven',
-  category: 'oven',
+  categories: ['oven'],
+  appliance: null,
   content: '| E-5 | Датчик температуры |',
   language: 'ru',
   pageFrom: null,
@@ -115,7 +116,21 @@ describe('ChatService (unit)', () => {
       }
     );
 
-    it('answers with rendered citations, the cited sources and the category', async () => {
+    it.each([
+      ['the categories of the question', ['kitchen', 'oven'], ['kitchen', 'oven']],
+      ['every category without any', undefined, []]
+    ])('searches the workspace of the question with %s', async (_case, asked, categories) => {
+      given([OVEN]);
+      jest.spyOn(fallbackChatService, 'generate').mockResolvedValue(answer('Духовка: E-5 — датчик [1].'));
+
+      const retrieveSpy = jest.spyOn(moduleFixture.get(RetrievalService), 'retrieve');
+
+      await service.ask({ workspaceId: WORKSPACE_ID, question: 'Духовка показывает Е-5', categories: asked });
+
+      expect(retrieveSpy.mock.calls[0]?.[0]).toMatchObject({ workspaceId: WORKSPACE_ID, question: 'Духовка показывает Е-5', categories });
+    });
+
+    it('answers with rendered citations and the cited sources with the categories of their manuals', async () => {
       given([OVEN]);
       jest.spyOn(fallbackChatService, 'generate').mockResolvedValue(answer('Духовка: E-5 — датчик [1].'));
 
@@ -124,9 +139,8 @@ describe('ChatService (unit)', () => {
       expect(response).toMatchObject({
         answer: 'Духовка: E-5 — датчик [oven.md, 6. Коды ошибок].',
         answer_language: 'ru',
-        category: 'oven',
         provider: 'ollama',
-        sources: [{ source_file: 'oven.md', section: '6. Коды ошибок', score: 0.7 }],
+        sources: [{ source_file: 'oven.md', section: '6. Коды ошибок', categories: ['oven'], score: 0.7 }],
         used_chunks: [{ chunk_id: '11', content: OVEN.content }]
       });
       expect(response.guardrail).toBeUndefined();

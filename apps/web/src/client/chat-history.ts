@@ -1,4 +1,9 @@
-import { CHAT_HISTORY_MAX_EXCHANGES, CHAT_HISTORY_STORAGE_PREFIX, CHAT_SCROLL_STORAGE_KEY } from '../constants';
+import {
+  CHAT_HISTORY_FORMAT_VERSION,
+  CHAT_HISTORY_MAX_EXCHANGES,
+  CHAT_HISTORY_STORAGE_PREFIX,
+  CHAT_SCROLL_STORAGE_KEY
+} from '../constants';
 import type { IExchange } from '../interfaces/chat-state.interface';
 
 /**
@@ -24,7 +29,7 @@ const listeners = new Set<() => void>();
  *
  * @returns {string}
  */
-const storageKey = (userId: string): string => `${CHAT_HISTORY_STORAGE_PREFIX}${userId}`;
+const storageKey = (userId: string): string => `${CHAT_HISTORY_STORAGE_PREFIX}v${CHAT_HISTORY_FORMAT_VERSION}:${userId}`;
 
 /**
  * History stored in this tab; an unreadable or damaged one is no history

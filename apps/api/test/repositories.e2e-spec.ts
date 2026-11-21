@@ -6,7 +6,7 @@ import { ChunkTypeEnum, DocumentStatusEnum } from '@manuals/shared';
 
 import { DEFAULT_WORKSPACE_ID } from '../src/constants';
 import { DatabaseService } from '../src/modules/database/services/database.service';
-import { IDocumentReplacement, IStoredChunk } from '../src/modules/ingestion/interfaces/document-storage.interface';
+import { IDocumentReplacement, IPendingDocument, IStoredChunk } from '../src/modules/ingestion/interfaces/document-storage.interface';
 import { DocumentRepository } from '../src/modules/ingestion/repositories/document.repository';
 import { ModelRepository } from '../src/modules/providers/repositories/model.repository';
 
@@ -38,7 +38,8 @@ describe('Ingestion repositories (e2e, rag_test)', () => {
     workspaceId: DEFAULT_WORKSPACE_ID,
     sourceFile: 'oven.md',
     title: 'Oven',
-    category: 'oven',
+    categories: ['oven'],
+    appliance: null,
     languages: ['en'],
     fileHash: 'file-hash-1',
     pageCount: null,
@@ -46,6 +47,19 @@ describe('Ingestion repositories (e2e, rag_test)', () => {
     chunks: [chunk(0), chunk(1)],
     ...overrides
   });
+
+  const categoriesOf = async (documentId: string): Promise<string[]> =>
+    (
+      await databaseService.query<{ name: string }>(
+        `SELECT c.name FROM document_categories dc JOIN categories c ON c.id = dc.category_id WHERE dc.document_id = $1 ORDER BY c.name`,
+        [documentId]
+      )
+    ).rows.map(row => row.name);
+
+  const categoryNames = async (workspaceId: string): Promise<string[]> =>
+    (
+      await databaseService.query<{ name: string }>('SELECT name FROM categories WHERE workspace_id = $1 ORDER BY name', [workspaceId])
+    ).rows.map(row => row.name);
 
   const documentCount = async (): Promise<number> =>
     (await databaseService.query<{ count: number }>('SELECT count(*)::int AS count FROM documents')).rows[0]?.count ?? 0;
@@ -77,7 +91,7 @@ describe('Ingestion repositories (e2e, rag_test)', () => {
       await databaseService.query(`DROP INDEX ${indexname}`);
     }
 
-    await databaseService.query('TRUNCATE documents RESTART IDENTITY CASCADE');
+    await databaseService.query('TRUNCATE documents, categories RESTART IDENTITY CASCADE');
     await databaseService.query('DELETE FROM models WHERE NOT (selectable OR is_default)');
     await databaseService.query('INSERT INTO workspaces (id) VALUES ($1) ON CONFLICT (id) DO NOTHING', [OTHER_WORKSPACE_ID]);
     modelId = await modelRepository.ensureEmbeddingModel('ollama', 'tiny', 3);
@@ -312,14 +326,16 @@ describe('Ingestion repositories (e2e, rag_test)', () => {
         workspaceId: DEFAULT_WORKSPACE_ID,
         sourceFile: 'oven.pdf',
         title: null,
-        category: 'oven',
+        categories: ['oven'],
+        appliance: null,
         fileHash: 'upload-hash-1'
       };
 
       it('creates a pending document of the upload', async () => {
         await expect(documentRepository.createPending(pending)).resolves.toMatchObject({
           source_file: 'oven.pdf',
-          category: 'oven',
+          categories: ['oven'],
+          appliance: null,
           status: DocumentStatusEnum.PENDING,
           chunk_count: 0
         });
@@ -328,9 +344,10 @@ describe('Ingestion repositories (e2e, rag_test)', () => {
       it('stores nothing and leaves the document of a taken name as it was', async () => {
         const documentId = await documentRepository.replace(replacement({ sourceFile: 'oven.pdf' }));
 
-        await expect(documentRepository.createPending({ ...pending, category: 'hob', fileHash: 'upload-hash-2' })).resolves.toBeNull();
+        await expect(documentRepository.createPending({ ...pending, categories: ['hob'], fileHash: 'upload-hash-2' })).resolves.toBeNull();
         await expect(documentRepository.findById(DEFAULT_WORKSPACE_ID, documentId)).resolves.toMatchObject({
-          category: 'oven',
+          categories: ['oven'],
+          appliance: null,
           status: DocumentStatusEnum.READY,
           chunk_count: 2
         });
@@ -364,6 +381,262 @@ describe('Ingestion repositories (e2e, rag_test)', () => {
         await documentRepository.replace(replacement({ workspaceId: OTHER_WORKSPACE_ID, sourceFile: 'oven.pdf' }));
 
         await expect(documentRepository.findSourceFilesStartingWith(DEFAULT_WORKSPACE_ID, 'oven')).resolves.toEqual([]);
+      });
+    });
+    describe('categories', () => {
+      const pending = (sourceFile: string, categories: string[], workspaceId = DEFAULT_WORKSPACE_ID): IPendingDocument => ({
+        workspaceId,
+        sourceFile,
+        title: null,
+        categories,
+        fileHash: `hash-of-${sourceFile}`
+      });
+
+      it('links a new document to every category it is given, each once, case aside', async () => {
+        const document = await documentRepository.createPending(pending('oven.pdf', ['Kitchen', 'oven', 'kitchen']));
+
+        await expect(categoriesOf(document?.id as string)).resolves.toEqual(['Kitchen', 'oven']);
+        await expect(categoryNames(DEFAULT_WORKSPACE_ID)).resolves.toEqual(['Kitchen', 'oven']);
+        expect(document?.categories).toEqual(['Kitchen', 'oven']);
+      });
+
+      it('stores a category the workspace has under the spelling it used first', async () => {
+        await documentRepository.replace(replacement({ categories: ['TV'] }));
+
+        const document = await documentRepository.createPending(pending('remote.pdf', ['tv']));
+
+        expect(document?.categories).toEqual(['TV']);
+        await expect(categoriesOf(document?.id as string)).resolves.toEqual(['TV']);
+        await expect(categoryNames(DEFAULT_WORKSPACE_ID)).resolves.toEqual(['TV']);
+      });
+
+      it('creates one category when two uploads bring it at once in different case', async () => {
+        const documents = await Promise.all([
+          documentRepository.createPending(pending('first.pdf', ['Tv'])),
+          documentRepository.createPending(pending('second.pdf', ['tV']))
+        ]);
+
+        await expect(categoryNames(DEFAULT_WORKSPACE_ID)).resolves.toHaveLength(1);
+        expect(documents[0]?.categories).toEqual(documents[1]?.categories);
+      });
+
+      it('links nothing for an upload whose name is taken, and lists its new category nowhere', async () => {
+        const documentId = await documentRepository.replace(replacement({ sourceFile: 'oven.pdf' }));
+
+        await expect(documentRepository.createPending(pending('oven.pdf', ['hob']))).resolves.toBeNull();
+        await expect(categoriesOf(documentId)).resolves.toEqual(['oven']);
+        await expect(
+          databaseService.query('SELECT 1 FROM document_categories dc JOIN categories c ON c.id = dc.category_id WHERE c.name = $1', [
+            'hob'
+          ])
+        ).resolves.toMatchObject({ rowCount: 0 });
+      });
+
+      it('makes the categories of a new version the only ones of the document', async () => {
+        const documentId = await documentRepository.replace(replacement({ categories: ['oven', 'kitchen'] }));
+
+        await documentRepository.replace(replacement({ categories: ['Hob'], fileHash: 'file-hash-2' }));
+
+        await expect(categoriesOf(documentId)).resolves.toEqual(['Hob']);
+        await expect(documentRepository.findById(DEFAULT_WORKSPACE_ID, documentId)).resolves.toMatchObject({ categories: ['Hob'] });
+      });
+
+      it('keeps the categories of a document in the order given, the main one first', async () => {
+        const documentId = await documentRepository.replace(replacement({ categories: ['oven', 'Kitchen', 'Electrolux'] }));
+
+        await expect(documentRepository.findById(DEFAULT_WORKSPACE_ID, documentId)).resolves.toMatchObject({
+          categories: ['oven', 'Kitchen', 'Electrolux']
+        });
+
+        await documentRepository.replace(replacement({ categories: ['Electrolux', 'oven'], fileHash: 'file-hash-2' }));
+
+        await expect(documentRepository.findById(DEFAULT_WORKSPACE_ID, documentId)).resolves.toMatchObject({
+          categories: ['Electrolux', 'oven']
+        });
+      });
+
+      it('replaces the categories of a document without touching its chunks or vectors', async () => {
+        const documentId = await documentRepository.replace(replacement({ categories: ['oven'] }));
+
+        await documentRepository.replaceCategories(DEFAULT_WORKSPACE_ID, documentId, ['Kitchen', 'OVEN']);
+
+        await expect(documentRepository.findById(DEFAULT_WORKSPACE_ID, documentId)).resolves.toMatchObject({
+          categories: ['Kitchen', 'oven'],
+          chunk_count: 2
+        });
+        await expect(documentRepository.countUnembedded(DEFAULT_WORKSPACE_ID, modelId)).resolves.toBe(0);
+      });
+
+      describe('updateCategories', () => {
+        /**
+         * Whether the promise settles within the time: a statement waiting for a row lock does not
+         *
+         * @param {Promise<unknown>} promise
+         * @param {number} ms
+         *
+         * @returns {Promise<boolean>}
+         */
+        const settlesWithin = async (promise: Promise<unknown>, ms: number): Promise<boolean> =>
+          Promise.race([promise.then(() => true), new Promise<boolean>(resolve => setTimeout(() => resolve(false), ms))]);
+
+        /**
+         * updated_at of a document
+         *
+         * @param {string} documentId
+         *
+         * @returns {Promise<Date>}
+         */
+        const updatedAtOf = async (documentId: string): Promise<Date> =>
+          (await databaseService.query<{ updated_at: Date }>('SELECT updated_at FROM documents WHERE id = $1', [documentId])).rows[0]
+            ?.updated_at as Date;
+
+        it('makes the categories, in their order and stored spelling, the only ones of the document, keeps its chunks and vectors and marks it updated', async () => {
+          await documentRepository.replace(replacement({ sourceFile: 'hob.md', categories: ['Kitchen'], fileHash: 'other-hash' }));
+          const documentId = await documentRepository.replace(replacement({ categories: ['oven'] }));
+          const updatedAt = await updatedAtOf(documentId);
+
+          await expect(documentRepository.updateCategories(DEFAULT_WORKSPACE_ID, documentId, ['kitchen', 'Bosch', 'OVEN'])).resolves.toBe(
+            DocumentStatusEnum.READY
+          );
+          await expect(documentRepository.findById(DEFAULT_WORKSPACE_ID, documentId)).resolves.toMatchObject({
+            categories: ['Kitchen', 'Bosch', 'oven'],
+            chunk_count: 2
+          });
+          await expect(documentRepository.countUnembedded(DEFAULT_WORKSPACE_ID, modelId)).resolves.toBe(0);
+          await expect(categoryNames(DEFAULT_WORKSPACE_ID)).resolves.toEqual(['Bosch', 'Kitchen', 'oven']);
+          expect((await updatedAtOf(documentId)).getTime()).toBeGreaterThan(updatedAt.getTime());
+        });
+
+        it('changes nothing for a document being processed and gives its status', async () => {
+          const documentId = await documentRepository.replace(replacement({ categories: ['oven'] }));
+
+          await documentRepository.updateStatus(DEFAULT_WORKSPACE_ID, documentId, DocumentStatusEnum.PROCESSING);
+
+          await expect(documentRepository.updateCategories(DEFAULT_WORKSPACE_ID, documentId, ['hob'])).resolves.toBe(
+            DocumentStatusEnum.PROCESSING
+          );
+          await expect(categoriesOf(documentId)).resolves.toEqual(['oven']);
+          await expect(categoryNames(DEFAULT_WORKSPACE_ID)).resolves.toEqual(['oven']);
+        });
+
+        it('gives null for a document of another workspace and changes nothing in either', async () => {
+          const documentId = await documentRepository.replace(replacement({ categories: ['oven'] }));
+
+          await expect(documentRepository.updateCategories(OTHER_WORKSPACE_ID, documentId, ['secret'])).resolves.toBeNull();
+          await expect(categoriesOf(documentId)).resolves.toEqual(['oven']);
+          await expect(categoryNames(OTHER_WORKSPACE_ID)).resolves.toEqual([]);
+        });
+
+        it('waits for a worker that is marking the document processing, then refuses instead of being overwritten', async () => {
+          const documentId = await documentRepository.replace(replacement({ categories: ['oven'] }));
+          const worker = await databaseService.pool.connect();
+
+          try {
+            await worker.query('BEGIN');
+            await worker.query('UPDATE documents SET status = $2 WHERE id = $1', [documentId, DocumentStatusEnum.PROCESSING]);
+
+            const change = documentRepository.updateCategories(DEFAULT_WORKSPACE_ID, documentId, ['hob']);
+
+            await expect(settlesWithin(change, 300)).resolves.toBe(false);
+
+            await worker.query('COMMIT');
+
+            await expect(change).resolves.toBe(DocumentStatusEnum.PROCESSING);
+            await expect(categoriesOf(documentId)).resolves.toEqual(['oven']);
+          } finally {
+            worker.release();
+          }
+        });
+
+        it('makes the worker wait until the change is stored, so the worker reads the new categories', async () => {
+          const documentId = await documentRepository.replace(replacement({ categories: ['oven'] }));
+          const change = await databaseService.pool.connect();
+
+          try {
+            await change.query('BEGIN');
+            await change.query('SELECT status FROM documents WHERE id = $1 FOR UPDATE', [documentId]);
+            await change.query('DELETE FROM document_categories WHERE document_id = $1', [documentId]);
+
+            const marking = documentRepository.updateStatus(DEFAULT_WORKSPACE_ID, documentId, DocumentStatusEnum.PROCESSING);
+
+            await expect(settlesWithin(marking, 300)).resolves.toBe(false);
+
+            await change.query('COMMIT');
+            await marking;
+          } finally {
+            change.release();
+          }
+
+          await expect(documentRepository.findById(DEFAULT_WORKSPACE_ID, documentId)).resolves.toMatchObject({
+            status: DocumentStatusEnum.PROCESSING,
+            categories: []
+          });
+        });
+      });
+
+      it('stores the kind of product of a version and gives it back with the document and its state', async () => {
+        const documentId = await documentRepository.replace(replacement({ appliance: 'oven' }));
+
+        await expect(documentRepository.findById(DEFAULT_WORKSPACE_ID, documentId)).resolves.toMatchObject({ appliance: 'oven' });
+        await expect(documentRepository.findState(DEFAULT_WORKSPACE_ID, 'oven.md', modelId)).resolves.toMatchObject({ appliance: 'oven' });
+
+        await documentRepository.replace(replacement({ appliance: null, fileHash: 'file-hash-2' }));
+
+        await expect(documentRepository.findById(DEFAULT_WORKSPACE_ID, documentId)).resolves.toMatchObject({ appliance: null });
+
+        await documentRepository.updateAppliance(DEFAULT_WORKSPACE_ID, documentId, 'stove');
+        await documentRepository.updateAppliance(OTHER_WORKSPACE_ID, documentId, 'secret');
+
+        await expect(documentRepository.findById(DEFAULT_WORKSPACE_ID, documentId)).resolves.toMatchObject({
+          appliance: 'stove',
+          chunk_count: 2
+        });
+      });
+
+      it('refuses an empty kind of product', async () => {
+        await expect(documentRepository.replace(replacement({ appliance: '' }))).rejects.toThrow(/documents_appliance_check/);
+      });
+
+      it('drops the links of a deleted document and keeps the category', async () => {
+        const documentId = await documentRepository.replace(replacement());
+
+        await documentRepository.delete(DEFAULT_WORKSPACE_ID, documentId);
+
+        await expect(databaseService.query('SELECT 1 FROM document_categories')).resolves.toMatchObject({ rowCount: 0 });
+        await expect(categoryNames(DEFAULT_WORKSPACE_ID)).resolves.toEqual(['oven']);
+      });
+
+      it('keeps the categories of each workspace apart, each with its own spelling', async () => {
+        await documentRepository.replace(replacement({ categories: ['TV'] }));
+        await documentRepository.createPending(pending('remote.pdf', ['tv'], OTHER_WORKSPACE_ID));
+
+        await expect(categoryNames(DEFAULT_WORKSPACE_ID)).resolves.toEqual(['TV']);
+        await expect(categoryNames(OTHER_WORKSPACE_ID)).resolves.toEqual(['tv']);
+      });
+
+      it('refuses to link a document to a category of another workspace', async () => {
+        const documentId = await documentRepository.replace(replacement());
+        const { rows } = await databaseService.query<{ id: string }>(
+          `INSERT INTO categories (workspace_id, name) VALUES ($1, 'secret') RETURNING id`,
+          [OTHER_WORKSPACE_ID]
+        );
+
+        await expect(
+          databaseService.query(
+            'INSERT INTO document_categories (document_id, category_id, workspace_id, position) VALUES ($1, $2, $3, 1)',
+            [documentId, rows[0]?.id, DEFAULT_WORKSPACE_ID]
+          )
+        ).rejects.toThrow(/document_categories_category_id_workspace_id_fkey/);
+        await expect(
+          databaseService.query(
+            'INSERT INTO document_categories (document_id, category_id, workspace_id, position) VALUES ($1, $2, $3, 1)',
+            [documentId, rows[0]?.id, OTHER_WORKSPACE_ID]
+          )
+        ).rejects.toThrow(/document_categories_document_id_workspace_id_fkey/);
+      });
+
+      it('refuses an empty category name', async () => {
+        await expect(documentRepository.createPending(pending('oven.pdf', ['']))).rejects.toThrow(/categories_name_check/);
       });
     });
   });

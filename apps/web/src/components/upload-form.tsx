@@ -2,22 +2,16 @@
 
 import type { ReactNode } from 'react';
 
-import { CHAT_CATEGORY_MAX_LENGTH, DOCUMENT_SOURCE_FILE_MAX_LENGTH, DOCUMENT_UPLOAD_MAX_BYTES, type IDocument } from '@manuals/shared';
+import { DOCUMENT_CATEGORIES_MAX, DOCUMENT_SOURCE_FILE_MAX_LENGTH, DOCUMENT_UPLOAD_MAX_BYTES, type IDocument } from '@manuals/shared';
 
 import { UPLOAD_BYTES_IN_MB, UPLOAD_LANGUAGES_PATTERN } from '../constants';
 import { useUploadForm } from '../hooks/use-upload-form';
+import { CategoryPicker } from './category-picker';
 
 /**
  * Props of the upload form
  */
 interface IUploadFormProps {
-  /**
-   * Categories the workspace already has, suggested in the category field
-   *
-   * @var {string[]}
-   */
-  readonly categories: readonly string[];
-
   /**
    * Called with the accepted document; it is processed in the background
    *
@@ -47,12 +41,23 @@ interface IUploadFormProps {
  *
  * @returns {ReactNode}
  */
-export const UploadForm = ({ categories, onUploaded, processing, blocked = false }: IUploadFormProps): ReactNode => {
-  const { file, values, dragging, busy, locked, error, dropZone, pickFile, change, submit } = useUploadForm(
-    processing,
-    onUploaded,
-    blocked
-  );
+export const UploadForm = ({ onUploaded, processing, blocked = false }: IUploadFormProps): ReactNode => {
+  const {
+    file,
+    values,
+    categories,
+    categoryQuery,
+    dragging,
+    busy,
+    locked,
+    error,
+    dropZone,
+    pickFile,
+    change,
+    setCategories,
+    setCategoryQuery,
+    submit
+  } = useUploadForm(processing, onUploaded, blocked);
 
   return (
     <form
@@ -77,24 +82,20 @@ export const UploadForm = ({ categories, onUploaded, processing, blocked = false
           )}
         </label>
 
-        <div className="grid gap-3 sm:grid-cols-3">
-          <label className="text-sm">
-            <span className="mb-1 block text-zinc-600 dark:text-zinc-400">Category *</span>
-            <input
-              required
-              list="upload-categories"
-              maxLength={CHAT_CATEGORY_MAX_LENGTH}
-              value={values.category}
-              onChange={event => change('category', event.target.value)}
-              placeholder="e.g. washing_machine"
-              className="w-full rounded border border-zinc-300 bg-transparent px-2 py-1.5 disabled:opacity-50 dark:border-zinc-700"
-            />
-            <datalist id="upload-categories">
-              {categories.map(name => (
-                <option key={name} value={name} />
-              ))}
-            </datalist>
-          </label>
+        <div className="text-sm">
+          <span className="mb-1 block text-zinc-600 dark:text-zinc-400">Categories * (1 to {DOCUMENT_CATEGORIES_MAX})</span>
+          <CategoryPicker
+            mode="assign"
+            label="Categories"
+            selected={categories}
+            onSelectedChange={setCategories}
+            query={categoryQuery}
+            onQueryChange={setCategoryQuery}
+            disabled={locked}
+          />
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
           <label className="text-sm">
             <span className="mb-1 block text-zinc-600 dark:text-zinc-400">Title</span>
             <input
@@ -106,15 +107,20 @@ export const UploadForm = ({ categories, onUploaded, processing, blocked = false
             />
           </label>
           <label className="text-sm">
-            <span className="mb-1 block text-zinc-600 dark:text-zinc-400">Languages to keep</span>
+            <span className="mb-1 block text-zinc-600 dark:text-zinc-400">Languages to keep (optional)</span>
             <input
               pattern={UPLOAD_LANGUAGES_PATTERN}
-              title="Comma-separated ISO 639-1 codes, e.g. en,de"
+              title="Short language names separated by commas, for example: en, de"
+              aria-describedby="upload-languages-hint"
               value={values.languages}
-              onChange={event => change('languages', event.target.value.toLowerCase())}
-              placeholder="all when empty, e.g. en,de"
+              onChange={event => change('languages', event.target.value.toLowerCase().replaceAll(/\s/g, ''))}
+              placeholder="All languages"
               className="w-full rounded border border-zinc-300 bg-transparent px-2 py-1.5 disabled:opacity-50 dark:border-zinc-700"
             />
+            <span id="upload-languages-hint" className="mt-1 block text-xs text-zinc-500">
+              Many manuals repeat the same text in several languages. Leave this empty to keep them all, or type only the ones you need,
+              separated by commas: en — English, de — German, fr — French, uk — Ukrainian.
+            </span>
           </label>
         </div>
 

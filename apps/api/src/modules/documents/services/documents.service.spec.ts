@@ -47,7 +47,8 @@ const documentOf = (id: string, status: DocumentStatusEnum, languages: string[] 
   id,
   source_file: `${id}.pdf`,
   title: null,
-  category: 'oven',
+  categories: ['oven'],
+  appliance: null,
   languages,
   status,
   error: null,
@@ -112,7 +113,9 @@ describe('DocumentsService (unit)', () => {
       const putSpy = jest.spyOn(fileStorage, 'put');
       const addSpy = jest.spyOn(ingestionQueue, 'add');
 
-      await expect(service.upload(WORKSPACE_ID, fileOf(PDF), { category: 'oven', languages: 'en,uk' }, REQUEST_ID)).resolves.toMatchObject({
+      await expect(
+        service.upload(WORKSPACE_ID, fileOf(PDF), { categories: ['oven'], languages: 'en,uk' }, REQUEST_ID)
+      ).resolves.toMatchObject({
         id: 'doc-1'
       });
       expect(putSpy).toHaveBeenCalledWith(`${WORKSPACE_ID}/doc-1.pdf`, PDF);
@@ -130,7 +133,7 @@ describe('DocumentsService (unit)', () => {
 
       jest.spyOn(workspaceProvidersService, 'forWorkspace').mockRejectedValue(new ConflictException());
 
-      await expect(service.upload(WORKSPACE_ID, fileOf(PDF), { category: 'oven' })).rejects.toBeInstanceOf(ConflictException);
+      await expect(service.upload(WORKSPACE_ID, fileOf(PDF), { categories: ['oven'] })).rejects.toBeInstanceOf(ConflictException);
       expect(createSpy).not.toHaveBeenCalled();
       expect(putSpy).not.toHaveBeenCalled();
       expect(addSpy).not.toHaveBeenCalled();
@@ -140,7 +143,7 @@ describe('DocumentsService (unit)', () => {
       ['no file', undefined],
       ['a file that is not a PDF', fileOf(Buffer.from('PK\u0003\u0004 zip'))]
     ])('refuses %s with 400', async (_case, file) => {
-      await expect(service.upload(WORKSPACE_ID, file, { category: 'oven' })).rejects.toBeInstanceOf(BadRequestException);
+      await expect(service.upload(WORKSPACE_ID, file, { categories: ['oven'] })).rejects.toBeInstanceOf(BadRequestException);
     });
 
     it('returns the document the workspace already has for the same file', async () => {
@@ -149,7 +152,7 @@ describe('DocumentsService (unit)', () => {
 
       jest.spyOn(documentRepository, 'findByHash').mockResolvedValue(existing);
 
-      await expect(service.upload(WORKSPACE_ID, fileOf(PDF), { category: 'oven' })).resolves.toBe(existing);
+      await expect(service.upload(WORKSPACE_ID, fileOf(PDF), { categories: ['oven'] })).resolves.toBe(existing);
       expect(createSpy).not.toHaveBeenCalled();
     });
 
@@ -157,14 +160,14 @@ describe('DocumentsService (unit)', () => {
       const findSpy = jest.spyOn(documentRepository, 'findSourceFilesStartingWith').mockResolvedValue(['oven-hob.pdf']);
       const createSpy = jest.spyOn(documentRepository, 'createPending');
 
-      await service.upload(WORKSPACE_ID, fileOf(PDF, 'oven.pdf'), { category: 'oven', title: 'Oven' });
+      await service.upload(WORKSPACE_ID, fileOf(PDF, 'oven.pdf'), { categories: ['oven'], title: 'Oven' });
 
       expect(findSpy).toHaveBeenCalledWith(WORKSPACE_ID, 'oven');
       expect(createSpy).toHaveBeenCalledWith({
         workspaceId: WORKSPACE_ID,
         sourceFile: 'oven.pdf',
         title: 'Oven',
-        category: 'oven',
+        categories: ['oven'],
         fileHash: FILE_HASH_OF_PDF
       });
     });
@@ -174,7 +177,7 @@ describe('DocumentsService (unit)', () => {
 
       jest.spyOn(documentRepository, 'findSourceFilesStartingWith').mockResolvedValue(['oven.pdf', 'oven (1).pdf']);
 
-      await service.upload(WORKSPACE_ID, fileOf(PDF, 'oven.pdf'), { category: 'oven' });
+      await service.upload(WORKSPACE_ID, fileOf(PDF, 'oven.pdf'), { categories: ['oven'] });
 
       expect(createSpy).toHaveBeenCalledTimes(1);
       expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({ sourceFile: 'oven (2).pdf' }));
@@ -189,7 +192,7 @@ describe('DocumentsService (unit)', () => {
 
       jest.spyOn(documentRepository, 'findSourceFilesStartingWith').mockResolvedValueOnce([]).mockResolvedValueOnce(['oven.pdf']);
 
-      await expect(service.upload(WORKSPACE_ID, fileOf(PDF, 'oven.pdf'), { category: 'oven' })).resolves.toMatchObject({ id: 'doc-2' });
+      await expect(service.upload(WORKSPACE_ID, fileOf(PDF, 'oven.pdf'), { categories: ['oven'] })).resolves.toMatchObject({ id: 'doc-2' });
       expect(createSpy.mock.calls.map(([pending]) => pending.sourceFile)).toEqual(['oven.pdf', 'oven (1).pdf']);
       expect(putSpy).toHaveBeenCalledTimes(1);
       expect(putSpy).toHaveBeenCalledWith(`${WORKSPACE_ID}/doc-2.pdf`, PDF);
@@ -202,7 +205,7 @@ describe('DocumentsService (unit)', () => {
 
       jest.spyOn(documentRepository, 'findSourceFilesStartingWith').mockResolvedValue([]);
 
-      await expect(service.upload(WORKSPACE_ID, fileOf(PDF), { category: 'oven' })).rejects.toBeInstanceOf(ConflictException);
+      await expect(service.upload(WORKSPACE_ID, fileOf(PDF), { categories: ['oven'] })).rejects.toBeInstanceOf(ConflictException);
       expect(createSpy).toHaveBeenCalledTimes(DOCUMENT_FILE_NAME_ATTEMPTS);
       expect(putSpy).not.toHaveBeenCalled();
       expect(addSpy).not.toHaveBeenCalled();
@@ -216,7 +219,9 @@ describe('DocumentsService (unit)', () => {
         .spyOn(documentRepository, 'findSourceFilesStartingWith')
         .mockResolvedValue(Array.from({ length: DOCUMENT_FILE_NAME_MAX_NUMBER + 1 }, (_, number) => numberedFileName('oven.pdf', number)));
 
-      await expect(service.upload(WORKSPACE_ID, fileOf(PDF, 'oven.pdf'), { category: 'oven' })).rejects.toBeInstanceOf(ConflictException);
+      await expect(service.upload(WORKSPACE_ID, fileOf(PDF, 'oven.pdf'), { categories: ['oven'] })).rejects.toBeInstanceOf(
+        ConflictException
+      );
       expect(createSpy).not.toHaveBeenCalled();
       expect(putSpy).not.toHaveBeenCalled();
     });
@@ -226,7 +231,7 @@ describe('DocumentsService (unit)', () => {
 
       jest.spyOn(fileStorage, 'put').mockRejectedValue(new Error('disk full'));
 
-      await expect(service.upload(WORKSPACE_ID, fileOf(PDF), { category: 'oven' })).rejects.toBeInstanceOf(ServiceUnavailableException);
+      await expect(service.upload(WORKSPACE_ID, fileOf(PDF), { categories: ['oven'] })).rejects.toBeInstanceOf(ServiceUnavailableException);
       expect(statusSpy).toHaveBeenCalledWith(WORKSPACE_ID, 'doc-1', DocumentStatusEnum.FAILED, expect.any(String));
     });
   });
@@ -282,6 +287,44 @@ describe('DocumentsService (unit)', () => {
       await expect(service.findOne(WORKSPACE_ID, 'doc-1')).resolves.toBe(document);
       await expect(service.findOne(WORKSPACE_ID, 'doc-2')).rejects.toBeInstanceOf(NotFoundException);
       expect(findSpy).toHaveBeenCalledWith(WORKSPACE_ID, 'doc-1');
+    });
+  });
+
+  describe('update()', () => {
+    it('changes the categories of a document of the workspace and returns it as it is now', async () => {
+      const document = { ...documentOf('doc-1', DocumentStatusEnum.READY), categories: ['Kitchen', 'oven'] };
+      const updateSpy = jest.spyOn(documentRepository, 'updateCategories').mockResolvedValue(DocumentStatusEnum.READY);
+      const logSpy = jest.spyOn(Logger.prototype, 'log');
+
+      jest.spyOn(documentRepository, 'findById').mockResolvedValue(document);
+
+      await expect(service.update(WORKSPACE_ID, 'doc-1', { categories: ['kitchen', 'oven'] })).resolves.toBe(document);
+      expect(updateSpy).toHaveBeenCalledWith(WORKSPACE_ID, 'doc-1', ['kitchen', 'oven']);
+      expect(logSpy).toHaveBeenCalledWith({ message: 'Document categories changed', document_id: 'doc-1', categories: 2 });
+    });
+
+    it('changes a queued document: its job reads the categories when it starts', async () => {
+      jest.spyOn(documentRepository, 'updateCategories').mockResolvedValue(DocumentStatusEnum.PENDING);
+      jest.spyOn(documentRepository, 'findById').mockResolvedValue(documentOf('doc-1', DocumentStatusEnum.PENDING));
+
+      await expect(service.update(WORKSPACE_ID, 'doc-1', { categories: ['oven'] })).resolves.toMatchObject({ id: 'doc-1' });
+    });
+
+    it('answers 404 for a document the workspace does not have', async () => {
+      jest.spyOn(documentRepository, 'updateCategories').mockResolvedValue(null);
+
+      await expect(service.update(WORKSPACE_ID, 'doc-2', { categories: ['oven'] })).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('refuses a document being processed with 409, logging no change', async () => {
+      const logSpy = jest.spyOn(Logger.prototype, 'log');
+
+      jest.spyOn(documentRepository, 'updateCategories').mockResolvedValue(DocumentStatusEnum.PROCESSING);
+
+      await expect(service.update(WORKSPACE_ID, 'doc-1', { categories: ['oven'] })).rejects.toThrow(
+        'The document is being processed, change its categories when processing ends'
+      );
+      expect(logSpy).not.toHaveBeenCalled();
     });
   });
 

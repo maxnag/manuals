@@ -10,7 +10,7 @@ describe('chat-api (unit)', () => {
   });
 
   it('listCategories reads categories with a plain GET', async () => {
-    const categories = [{ category: 'oven', documents: 2, languages: ['en'] }];
+    const categories = [{ category: 'oven', documents: 2, languages: ['en'], selected: false }];
 
     jest.mocked(request).mockResolvedValue(categories);
 
@@ -18,15 +18,23 @@ describe('chat-api (unit)', () => {
     expect(request).toHaveBeenCalledWith('categories');
   });
 
-  it('askQuestion posts the question with its category as JSON to chat', async () => {
+  it('listCategories passes each selected category as a repeated, encoded query parameter', async () => {
+    jest.mocked(request).mockResolvedValue([]);
+
+    await listCategories(['Kitchen', 'coffee & tea machine']);
+
+    expect(request).toHaveBeenCalledWith('categories?selected=Kitchen&selected=coffee+%26+tea+machine');
+  });
+
+  it('askQuestion posts the question with its categories as JSON to chat', async () => {
     const answer = { answer: 'Clean the filter [oven.pdf, p. 12]' };
 
     jest.mocked(request).mockResolvedValue(answer);
 
-    await expect(askQuestion({ question: 'E-5?', category: 'oven' })).resolves.toEqual(answer);
+    await expect(askQuestion({ question: 'E-5?', categories: ['oven'] })).resolves.toEqual(answer);
     expect(request).toHaveBeenCalledWith(
       'chat',
-      expect.objectContaining({ method: 'POST', body: '{"question":"E-5?","category":"oven"}' })
+      expect.objectContaining({ method: 'POST', body: '{"question":"E-5?","categories":["oven"]}' })
     );
   });
 

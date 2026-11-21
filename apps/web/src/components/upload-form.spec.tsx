@@ -1,7 +1,9 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ReactElement, ReactNode } from 'react';
+import { SWRConfig } from 'swr';
 
-import { DOCUMENT_UPLOAD_MAX_BYTES, DocumentStatusEnum, type IDocument } from '@manuals/shared';
+import { DOCUMENT_UPLOAD_MAX_BYTES, DocumentStatusEnum, type ICategory, type IDocument } from '@manuals/shared';
 
 import { request } from '../client/request';
 import { RequestError } from '../client/request-error';
@@ -13,7 +15,8 @@ const UPLOADED: IDocument = {
   id: 'd1',
   source_file: 'oven.pdf',
   title: null,
-  category: 'oven',
+  categories: ['oven'],
+  appliance: null,
   languages: [],
   status: DocumentStatusEnum.PENDING,
   error: null,
@@ -22,6 +25,36 @@ const UPLOADED: IDocument = {
   created_at: '2026-11-10T10:00:00.000Z',
   updated_at: '2026-11-10T10:00:00.000Z'
 };
+
+const CATEGORIES: ICategory[] = [
+  { category: 'oven', documents: 2, languages: ['en'], selected: false },
+  { category: 'Kitchen', documents: 3, languages: ['en'], selected: false }
+];
+
+/**
+ * Fake API: every category of the workspace, and an upload answered by the given handler
+ *
+ * @param {() => Promise<unknown>} upload
+ *
+ * @returns {void}
+ */
+const fakeAPI = (upload: () => Promise<unknown>): void => {
+  jest.mocked(request).mockImplementation((path: string) => (path.startsWith('categories') ? Promise.resolve(CATEGORIES) : upload()));
+};
+
+/**
+ * Renders with its own SWR cache, so tests do not share data
+ *
+ * @param {ReactElement} ui
+ *
+ * @returns {ReturnType<typeof render>}
+ */
+const renderForm = (ui: ReactElement): ReturnType<typeof render> =>
+  render(ui, {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>{children}</SWRConfig>
+    )
+  });
 
 /**
  * A PDF file of the given size
@@ -54,16 +87,20 @@ const fileInput = (container: HTMLElement): HTMLInputElement => container.queryS
  *
  * @returns {FormData}
  */
-const sentFormData = (): FormData => jest.mocked(request).mock.calls[0]?.[1]?.body as FormData;
+const sentFormData = (): FormData => jest.mocked(request).mock.calls.find(([path]) => path === 'documents')?.[1]?.body as FormData;
 
 describe('UploadForm (unit)', () => {
+  beforeEach(() => {
+    fakeAPI(() => Promise.resolve(UPLOADED));
+  });
+
   afterEach(() => {
     jest.resetAllMocks();
   });
 
   describe('file', () => {
     it('shows the chosen PDF with its size', async () => {
-      const { container } = render(<UploadForm categories={[]} onUploaded={jest.fn()} processing={undefined} />);
+      const { container } = renderForm(<UploadForm onUploaded={jest.fn()} processing={undefined} />);
 
       await userEvent.upload(fileInput(container), pdf('oven.pdf', 3 * 1024 * 1024));
 
@@ -72,7 +109,7 @@ describe('UploadForm (unit)', () => {
     });
 
     it('takes a dropped PDF', () => {
-      render(<UploadForm categories={[]} onUploaded={jest.fn()} processing={undefined} />);
+      renderForm(<UploadForm onUploaded={jest.fn()} processing={undefined} />);
 
       fireEvent.drop(screen.getByText(/Drop a PDF manual here/), { dataTransfer: { files: [pdf('dropped.pdf')] } });
 
@@ -80,7 +117,7 @@ describe('UploadForm (unit)', () => {
     });
 
     it('refuses a file that is not a PDF', async () => {
-      const { container } = render(<UploadForm categories={[]} onUploaded={jest.fn()} processing={undefined} />);
+      const { container } = renderForm(<UploadForm onUploaded={jest.fn()} processing={undefined} />);
 
       await userEvent.setup({ applyAccept: false }).upload(fileInput(container), pdf('notes.txt', 10, 'text/plain'));
 
@@ -89,7 +126,7 @@ describe('UploadForm (unit)', () => {
     });
 
     it('accepts a PDF by its extension when the browser gives no type', async () => {
-      const { container } = render(<UploadForm categories={[]} onUploaded={jest.fn()} processing={undefined} />);
+      const { container } = renderForm(<UploadForm onUploaded={jest.fn()} processing={undefined} />);
 
       await userEvent.setup({ applyAccept: false }).upload(fileInput(container), pdf('OVEN.PDF', 10, ''));
 
@@ -97,7 +134,7 @@ describe('UploadForm (unit)', () => {
     });
 
     it('accepts a PDF of exactly the size limit and refuses a byte more', async () => {
-      const { container } = render(<UploadForm categories={[]} onUploaded={jest.fn()} processing={undefined} />);
+      const { container } = renderForm(<UploadForm onUploaded={jest.fn()} processing={undefined} />);
 
       await userEvent.upload(fileInput(container), pdf('max.pdf', DOCUMENT_UPLOAD_MAX_BYTES));
 
@@ -111,19 +148,29 @@ describe('UploadForm (unit)', () => {
   });
 
   describe('fields', () => {
-    it('requires a category, limits its length and suggests the existing ones', () => {
-      const { container } = render(<UploadForm categories={['hob', 'oven']} onUploaded={jest.fn()} processing={undefined} />);
+    it('suggests the existing categories as chips under the field, not as a browser suggestion list', async () => {
+      const { container } = renderForm(<UploadForm onUploaded={jest.fn()} processing={undefined} />);
 
-      expect(screen.getByLabelText(/Category/)).toBeRequired();
-      expect(screen.getByLabelText(/Category/)).toHaveAttribute('maxlength', '100');
-      expect([...container.querySelectorAll('datalist option')].map(option => option.getAttribute('value'))).toEqual(['hob', 'oven']);
+      expect(await screen.findByRole('button', { name: 'Kitchen 3' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'oven 2' })).toBeInTheDocument();
+      expect(container.querySelector('datalist')).toBeNull();
     });
 
-    it('accepts languages only as comma-separated ISO codes, lower-cased while typing', async () => {
-      render(<UploadForm categories={[]} onUploaded={jest.fn()} processing={undefined} />);
-      const languages = screen.getByLabelText('Languages to keep');
+    it('asks for a category before sending', async () => {
+      const { container } = renderForm(<UploadForm onUploaded={jest.fn()} processing={undefined} />);
 
-      await userEvent.type(languages, 'UK,EN');
+      await userEvent.upload(fileInput(container), pdf());
+      await userEvent.click(screen.getByRole('button', { name: 'Upload' }));
+
+      expect(screen.getByText('Add at least one category')).toBeInTheDocument();
+      expect(request).not.toHaveBeenCalledWith('documents', expect.anything());
+    });
+
+    it('accepts languages only as comma-separated two-letter codes, lower-cased and without spaces while typing', async () => {
+      renderForm(<UploadForm onUploaded={jest.fn()} processing={undefined} />);
+      const languages = screen.getByLabelText(/Languages to keep/);
+
+      await userEvent.type(languages, 'UK, EN');
 
       expect(languages).toHaveValue('uk,en');
       expect(languages).toHaveAttribute('pattern', '[a-z]{2}(,[a-z]{2})*');
@@ -134,30 +181,39 @@ describe('UploadForm (unit)', () => {
     it('sends the file with trimmed fields and leaves out the empty ones', async () => {
       const onUploaded = jest.fn();
 
-      jest.mocked(request).mockResolvedValue(UPLOADED);
-      const { container } = render(<UploadForm categories={[]} onUploaded={onUploaded} processing={undefined} />);
+      const { container } = renderForm(<UploadForm onUploaded={onUploaded} processing={undefined} />);
 
       await userEvent.upload(fileInput(container), pdf());
-      await userEvent.type(screen.getByLabelText(/Category/), '  oven  ');
+      await userEvent.type(screen.getByLabelText(/Categories/), '  oven  ');
       await userEvent.type(screen.getByLabelText('Title'), '   ');
       await userEvent.click(screen.getByRole('button', { name: 'Upload' }));
 
       expect(request).toHaveBeenCalledWith('documents', expect.objectContaining({ method: 'POST' }));
       expect((sentFormData().get('file') as File).name).toBe('oven.pdf');
-      expect(sentFormData().get('category')).toBe('oven');
+      expect(sentFormData().getAll('categories')).toEqual(['oven']);
       expect(sentFormData().has('title')).toBe(false);
       expect(sentFormData().has('languages')).toBe(false);
       expect(onUploaded).toHaveBeenCalledWith(UPLOADED);
     });
 
+    it('sends the categories typed with commas as one field each, empty ones left out, the existing under their own spelling', async () => {
+      const { container } = renderForm(<UploadForm onUploaded={jest.fn()} processing={undefined} />);
+
+      await screen.findByRole('button', { name: 'Kitchen 3' });
+      await userEvent.upload(fileInput(container), pdf());
+      await userEvent.type(screen.getByLabelText(/Categories/), ' oven,kitchen , , Electrolux,');
+      await userEvent.click(screen.getByRole('button', { name: 'Upload' }));
+
+      expect(sentFormData().getAll('categories')).toEqual(['oven', 'Kitchen', 'Electrolux']);
+    });
+
     it('sends the title and the languages when they are filled', async () => {
-      jest.mocked(request).mockResolvedValue(UPLOADED);
-      const { container } = render(<UploadForm categories={[]} onUploaded={jest.fn()} processing={undefined} />);
+      const { container } = renderForm(<UploadForm onUploaded={jest.fn()} processing={undefined} />);
 
       await userEvent.upload(fileInput(container), pdf());
-      await userEvent.type(screen.getByLabelText(/Category/), 'oven');
+      await userEvent.type(screen.getByLabelText(/Categories/), 'oven');
       await userEvent.type(screen.getByLabelText('Title'), ' Fictio KO60 ');
-      await userEvent.type(screen.getByLabelText('Languages to keep'), 'uk,en');
+      await userEvent.type(screen.getByLabelText(/Languages to keep/), 'uk,en');
       await userEvent.click(screen.getByRole('button', { name: 'Upload' }));
 
       expect(sentFormData().get('title')).toBe('Fictio KO60');
@@ -165,39 +221,38 @@ describe('UploadForm (unit)', () => {
     });
 
     it('keeps the fields after sending: the page resets the form once the manual is ready', async () => {
-      jest.mocked(request).mockResolvedValue(UPLOADED);
-      const { container } = render(<UploadForm categories={[]} onUploaded={jest.fn()} processing={undefined} />);
+      const { container } = renderForm(<UploadForm onUploaded={jest.fn()} processing={undefined} />);
 
       await userEvent.upload(fileInput(container), pdf());
-      await userEvent.type(screen.getByLabelText(/Category/), 'oven');
+      await userEvent.type(screen.getByLabelText(/Categories/), 'oven');
       await userEvent.click(screen.getByRole('button', { name: 'Upload' }));
 
       expect(screen.getByText('oven.pdf')).toBeInTheDocument();
-      expect(screen.getByLabelText(/Category/)).toHaveValue('oven');
+      expect(screen.getByRole('button', { name: 'Remove "oven"' })).toBeInTheDocument();
     });
 
     it('shows why the API refused and keeps the fields for a retry', async () => {
       const onUploaded = jest.fn();
 
-      jest.mocked(request).mockRejectedValue(new RequestError(400, 'languages must be comma-separated ISO 639-1 codes'));
-      const { container } = render(<UploadForm categories={[]} onUploaded={onUploaded} processing={undefined} />);
+      fakeAPI(() => Promise.reject(new RequestError(400, 'languages must be comma-separated ISO 639-1 codes')));
+      const { container } = renderForm(<UploadForm onUploaded={onUploaded} processing={undefined} />);
 
       await userEvent.upload(fileInput(container), pdf());
-      await userEvent.type(screen.getByLabelText(/Category/), 'oven');
+      await userEvent.type(screen.getByLabelText(/Categories/), 'oven');
       await userEvent.click(screen.getByRole('button', { name: 'Upload' }));
 
       expect(await screen.findByText('languages must be comma-separated ISO 639-1 codes')).toBeInTheDocument();
       expect(onUploaded).not.toHaveBeenCalled();
-      expect(screen.getByLabelText(/Category/)).toHaveValue('oven');
+      expect(screen.getByRole('button', { name: 'Remove "oven"' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Upload' })).toBeEnabled();
     });
 
     it('locks the whole form while the file is being sent', async () => {
-      jest.mocked(request).mockReturnValue(new Promise(() => undefined));
-      const { container } = render(<UploadForm categories={[]} onUploaded={jest.fn()} processing={undefined} />);
+      fakeAPI(() => new Promise(() => undefined));
+      const { container } = renderForm(<UploadForm onUploaded={jest.fn()} processing={undefined} />);
 
       await userEvent.upload(fileInput(container), pdf());
-      await userEvent.type(screen.getByLabelText(/Category/), 'oven');
+      await userEvent.type(screen.getByLabelText(/Categories/), 'oven');
       await userEvent.click(screen.getByRole('button', { name: 'Upload' }));
 
       expect(screen.getByRole('group')).toBeDisabled();
@@ -207,21 +262,21 @@ describe('UploadForm (unit)', () => {
 
   describe('one manual at a time', () => {
     it('locks the whole form while a manual is processing and names it', () => {
-      render(<UploadForm categories={[]} onUploaded={jest.fn()} processing={{ ...UPLOADED, title: 'Fictio KO60' }} />);
+      renderForm(<UploadForm onUploaded={jest.fn()} processing={{ ...UPLOADED, title: 'Fictio KO60' }} />);
 
       expect(screen.getByRole('group')).toBeDisabled();
-      expect(screen.getByLabelText(/Category/)).toBeDisabled();
+      expect(screen.getByLabelText(/Categories/)).toBeDisabled();
       expect(screen.getByText(/Wait until “Fictio KO60” is processed/)).toBeInTheDocument();
     });
 
     it('names the file when the processing manual has no title', () => {
-      render(<UploadForm categories={[]} onUploaded={jest.fn()} processing={UPLOADED} />);
+      renderForm(<UploadForm onUploaded={jest.fn()} processing={UPLOADED} />);
 
       expect(screen.getByText(/Wait until “oven.pdf” is processed/)).toBeInTheDocument();
     });
 
     it('ignores a dropped file while locked', () => {
-      render(<UploadForm categories={[]} onUploaded={jest.fn()} processing={UPLOADED} />);
+      renderForm(<UploadForm onUploaded={jest.fn()} processing={UPLOADED} />);
 
       fireEvent.drop(screen.getByText(/Drop a PDF manual here/), { dataTransfer: { files: [pdf('dropped.pdf')] } });
 

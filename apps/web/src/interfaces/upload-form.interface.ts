@@ -3,7 +3,7 @@ import type { DragEvent, SubmitEvent } from 'react';
 /**
  * Text fields of the upload form
  */
-export type UploadFieldType = 'category' | 'title' | 'languages';
+export type UploadFieldType = 'title' | 'languages';
 
 /**
  * Drag-and-drop handlers of the drop zone, spread onto its element
@@ -48,6 +48,20 @@ export interface IUploadFormState {
    * @var {Record<UploadFieldType, string>}
    */
   readonly values: Readonly<Record<UploadFieldType, string>>;
+
+  /**
+   * Categories chosen for the manual, in the order chosen
+   *
+   * @var {string[]}
+   */
+  readonly categories: readonly string[];
+
+  /**
+   * Text typed into the category field and not chosen yet
+   *
+   * @var {string}
+   */
+  readonly categoryQuery: string;
 
   /**
    * Whether a file is dragged over the drop zone
@@ -99,7 +113,21 @@ export interface IUploadFormState {
   readonly change: (field: UploadFieldType, value: string) => void;
 
   /**
-   * Sends the file with the trimmed fields
+   * Sets the chosen categories
+   *
+   * @var {(categories: string[]) => void}
+   */
+  readonly setCategories: (categories: string[]) => void;
+
+  /**
+   * Sets the text typed into the category field
+   *
+   * @var {(query: string) => void}
+   */
+  readonly setCategoryQuery: (query: string) => void;
+
+  /**
+   * Sends the file with the trimmed fields; text left in the category field counts only as an existing category
    *
    * @var {(event: SubmitEvent<HTMLFormElement>) => Promise<void>}
    */

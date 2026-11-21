@@ -3,7 +3,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 
-import { IngestOutcomeEnum } from '@manuals/shared';
+import { DOCUMENT_CATEGORIES_MAX, IngestOutcomeEnum } from '@manuals/shared';
 
 import { CLIModule } from './c-l-i.module';
 import {
@@ -13,6 +13,7 @@ import {
   DEFAULT_WORKSPACE_ID,
   INGEST_FORMAT_BY_EXTENSION
 } from './constants';
+import { splitCategories } from './helpers/category.helper';
 import { fromCaller, withoutSeparator } from './helpers/cli.helper';
 import { IIngestReport } from './modules/ingestion/interfaces/ingest.interface';
 import { IngestionService } from './modules/ingestion/services/ingestion.service';
@@ -24,7 +25,8 @@ const USAGE = `Usage: pnpm ingest [-- options]
 
   --file <path>        file to ingest (repeatable)
   --dir <path>         directory with .pdf / .md files (repeatable); default: fixtures/manuals and storage
-  --category <name>    category of the files; overrides the frontmatter (required for PDFs)
+  --categories <list>  comma-separated categories of the files, e.g. "oven,kitchen" (1 to ${DOCUMENT_CATEGORIES_MAX});
+                       override the frontmatter (required for PDFs)
   --title <title>      title override
   --workspace <uuid>   workspace (default: ${DEFAULT_WORKSPACE_ID})
   --languages <list>   comma-separated ISO 639-1 codes to keep, e.g. "uk,en"
@@ -109,7 +111,7 @@ const main = async (): Promise<number> => {
     options: {
       file: { type: 'string', multiple: true },
       dir: { type: 'string', multiple: true },
-      category: { type: 'string' },
+      categories: { type: 'string' },
       title: { type: 'string' },
       workspace: { type: 'string', default: DEFAULT_WORKSPACE_ID },
       languages: { type: 'string' },
@@ -124,6 +126,14 @@ const main = async (): Promise<number> => {
     console.log(USAGE);
 
     return 0;
+  }
+
+  const categories = values.categories === undefined ? undefined : splitCategories(values.categories);
+
+  if (categories?.length === 0) {
+    console.error(`--categories names no category.\n\n${USAGE}`);
+
+    return 1;
   }
 
   const explicitFiles = (values.file ?? []).map(fromCaller);
@@ -151,7 +161,7 @@ const main = async (): Promise<number> => {
             sourceFile: path.basename(filePath),
             content: await readFile(filePath),
             workspaceId: values.workspace,
-            category: values.category,
+            categories,
             title: values.title,
             languages: values.languages?.split(',').map(language => language.trim()),
             dryRun: values['dry-run'],

@@ -19,11 +19,11 @@ export interface IChatQuery {
   readonly question: string;
 
   /**
-   * Restricts the answer to one category
+   * Restricts the answer to the manuals that have every one of these categories; empty searches every manual
    *
-   * @var {string}
+   * @var {string[]}
    */
-  readonly category?: string;
+  readonly categories?: readonly string[];
 }
 
 /**

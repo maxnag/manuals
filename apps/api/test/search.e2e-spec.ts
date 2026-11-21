@@ -44,7 +44,8 @@ describe('SearchRepository (e2e, rag_test)', () => {
       workspaceId: DEFAULT_WORKSPACE_ID,
       sourceFile: 'oven.md',
       title: 'Oven',
-      category: 'oven',
+      categories: ['oven'],
+      appliance: null,
       languages: ['en'],
       fileHash: 'oven-hash',
       pageCount: 2,
@@ -58,6 +59,7 @@ describe('SearchRepository (e2e, rag_test)', () => {
     modelId,
     dims: 3,
     vector: [1, 0, 0],
+    categories: [],
     limit: 10,
     ...overrides
   });
@@ -95,7 +97,7 @@ describe('SearchRepository (e2e, rag_test)', () => {
       await databaseService.query(`DROP INDEX ${indexname}`);
     }
 
-    await databaseService.query('TRUNCATE documents RESTART IDENTITY CASCADE');
+    await databaseService.query('TRUNCATE documents, categories RESTART IDENTITY CASCADE');
     await databaseService.query('DELETE FROM models WHERE NOT (selectable OR is_default)');
     await databaseService.query('INSERT INTO workspaces (id) VALUES ($1) ON CONFLICT (id) DO NOTHING', [OTHER_WORKSPACE_ID]);
     modelId = await moduleFixture.get(ModelRepository).ensureEmbeddingModel('ollama', 'tiny', 3);
@@ -113,13 +115,118 @@ describe('SearchRepository (e2e, rag_test)', () => {
   });
 
   describe('findCategories()', () => {
-    it('lists the categories of ready documents of the workspace with their count and languages', async () => {
+    /**
+     * A kitchen oven, a kitchen microwave and a bathroom boiler, all three ready
+     */
+    const storeKitchen = async (): Promise<void> => {
+      await store({ categories: ['Kitchen', 'oven'], languages: ['en'] });
+      await store({ sourceFile: 'microwave.md', fileHash: 'microwave', categories: ['kitchen', 'microwave'], languages: ['uk'] });
+      await store({ sourceFile: 'boiler.md', fileHash: 'boiler', categories: ['bathroom', 'boiler'], languages: ['de'] });
+    };
+
+    it('lists the categories of the workspace alphabetically with their count and languages', async () => {
       await store({ languages: ['uk', 'en'] });
       await store({ sourceFile: 'oven-2.md', fileHash: 'oven-2', languages: ['de'] });
-      await store({ workspaceId: OTHER_WORKSPACE_ID, sourceFile: 'secret.md', category: 'secret', fileHash: 'secret' });
+      await store({ workspaceId: OTHER_WORKSPACE_ID, sourceFile: 'secret.md', categories: ['secret'], fileHash: 'secret' });
 
-      await expect(searchRepository.findCategories(DEFAULT_WORKSPACE_ID)).resolves.toEqual([
-        { category: 'oven', documents: 2, languages: ['de', 'en', 'uk'] }
+      await expect(searchRepository.findCategories(DEFAULT_WORKSPACE_ID, [])).resolves.toEqual([
+        { category: 'oven', documents: 2, languages: ['de', 'en', 'uk'], selected: false }
+      ]);
+    });
+
+    it('lists the categories of documents in any processing state', async () => {
+      const failedId = await store({ categories: ['hob'] });
+      const pendingId = await store({ sourceFile: 'kettle.md', fileHash: 'kettle', categories: ['kettle'] });
+
+      await databaseService.query('UPDATE documents SET status = $1 WHERE id = $2', [DocumentStatusEnum.FAILED, failedId]);
+      await databaseService.query('UPDATE documents SET status = $1 WHERE id = $2', [DocumentStatusEnum.PENDING, pendingId]);
+
+      await expect(searchRepository.findCategories(DEFAULT_WORKSPACE_ID, [])).resolves.toMatchObject([
+        { category: 'hob', documents: 1 },
+        { category: 'kettle', documents: 1 }
+      ]);
+    });
+
+    it('never lists a category whose documents are all deleted', async () => {
+      const documentId = await store({ categories: ['hob'] });
+
+      await documentRepository.delete(DEFAULT_WORKSPACE_ID, documentId);
+
+      await expect(searchRepository.findCategories(DEFAULT_WORKSPACE_ID, [])).resolves.toEqual([]);
+    });
+
+    it('lists, for a selected category, itself marked with the documents it matches, and the other categories of those documents', async () => {
+      await storeKitchen();
+
+      await expect(searchRepository.findCategories(DEFAULT_WORKSPACE_ID, ['kitchen'])).resolves.toEqual([
+        { category: 'Kitchen', documents: 2, languages: ['en', 'uk'], selected: true },
+        { category: 'microwave', documents: 1, languages: ['uk'], selected: false },
+        { category: 'oven', documents: 1, languages: ['en'], selected: false }
+      ]);
+    });
+
+    it('lists a selected category that only one document has, even with nothing else to narrow to', async () => {
+      await store({ categories: ['induction_hob'], languages: ['en', 'uk'] });
+
+      await expect(searchRepository.findCategories(DEFAULT_WORKSPACE_ID, ['INDUCTION_HOB'])).resolves.toEqual([
+        { category: 'induction_hob', documents: 1, languages: ['en', 'uk'], selected: true }
+      ]);
+    });
+
+    it('narrows to the documents that have every selected category, compared case-insensitively', async () => {
+      await storeKitchen();
+      await store({ sourceFile: 'oven-2.md', fileHash: 'oven-2', categories: ['kitchen', 'oven', 'Electrolux'] });
+
+      await expect(searchRepository.findCategories(DEFAULT_WORKSPACE_ID, ['KITCHEN', 'Oven'])).resolves.toEqual([
+        { category: 'Electrolux', documents: 1, languages: ['en'], selected: false },
+        { category: 'Kitchen', documents: 2, languages: ['en'], selected: true },
+        { category: 'oven', documents: 2, languages: ['en'], selected: true }
+      ]);
+    });
+
+    it('counts a category selected twice in different case once', async () => {
+      await storeKitchen();
+
+      await expect(searchRepository.findCategories(DEFAULT_WORKSPACE_ID, ['oven', 'OVEN'])).resolves.toEqual([
+        { category: 'Kitchen', documents: 1, languages: ['en'], selected: false },
+        { category: 'oven', documents: 1, languages: ['en'], selected: true }
+      ]);
+    });
+
+    it('keeps the selected categories that have documents with 0 when no document has all of them', async () => {
+      await storeKitchen();
+
+      await expect(searchRepository.findCategories(DEFAULT_WORKSPACE_ID, ['oven', 'boiler'])).resolves.toEqual([
+        { category: 'boiler', documents: 0, languages: [], selected: true },
+        { category: 'oven', documents: 0, languages: [], selected: true }
+      ]);
+    });
+
+    it('leaves out a selected category without documents, so a client sees it is gone', async () => {
+      await storeKitchen();
+
+      const documentId = await store({ sourceFile: 'hob.md', fileHash: 'hob', categories: ['kitchen', 'hob'] });
+
+      await documentRepository.delete(DEFAULT_WORKSPACE_ID, documentId);
+
+      await expect(searchRepository.findCategories(DEFAULT_WORKSPACE_ID, ['kitchen', 'hob'])).resolves.toEqual([
+        { category: 'Kitchen', documents: 0, languages: [], selected: true }
+      ]);
+      await expect(searchRepository.findCategories(DEFAULT_WORKSPACE_ID, ['garage'])).resolves.toEqual([]);
+    });
+
+    it('never counts documents of another workspace with the same categories', async () => {
+      await storeKitchen();
+      await store({ workspaceId: OTHER_WORKSPACE_ID, sourceFile: 'secret.md', fileHash: 'secret', categories: ['kitchen', 'secret'] });
+
+      await expect(searchRepository.findCategories(DEFAULT_WORKSPACE_ID, ['kitchen'])).resolves.toEqual([
+        { category: 'Kitchen', documents: 2, languages: ['en', 'uk'], selected: true },
+        { category: 'microwave', documents: 1, languages: ['uk'], selected: false },
+        { category: 'oven', documents: 1, languages: ['en'], selected: false }
+      ]);
+      await expect(searchRepository.findCategories(OTHER_WORKSPACE_ID, ['kitchen'])).resolves.toEqual([
+        { category: 'kitchen', documents: 1, languages: ['en'], selected: true },
+        { category: 'secret', documents: 1, languages: ['en'], selected: false }
       ]);
     });
   });
@@ -128,15 +235,15 @@ describe('SearchRepository (e2e, rag_test)', () => {
     it('lists the chunk languages of ready documents with their chunk counts, the most frequent first', async () => {
       await store({ chunks: [chunk(0, [1, 0, 0], { language: 'de' }), chunk(1, [0, 1, 0], { language: 'en' }), chunk(2, [0, 0, 1])] });
 
-      await expect(searchRepository.findLanguages(DEFAULT_WORKSPACE_ID)).resolves.toEqual([
+      await expect(searchRepository.findLanguages(DEFAULT_WORKSPACE_ID, [])).resolves.toEqual([
         { language: 'en', chunks: 2 },
         { language: 'de', chunks: 1 }
       ]);
     });
 
-    it('counts only the workspace and, when given, the category', async () => {
+    it('counts only the workspace and, when given, the documents that have every category', async () => {
       await store({ chunks: [chunk(0, [1, 0, 0], { language: 'uk' })] });
-      await store({ sourceFile: 'washer.md', category: 'washing', fileHash: 'washer', chunks: [chunk(0, [1, 0, 0])] });
+      await store({ sourceFile: 'washer.md', categories: ['washing'], fileHash: 'washer', chunks: [chunk(0, [1, 0, 0])] });
       await store({
         workspaceId: OTHER_WORKSPACE_ID,
         sourceFile: 'secret.md',
@@ -144,11 +251,12 @@ describe('SearchRepository (e2e, rag_test)', () => {
         chunks: [chunk(0, [1, 0, 0], { language: 'pl' })]
       });
 
-      await expect(searchRepository.findLanguages(DEFAULT_WORKSPACE_ID)).resolves.toEqual([
+      await expect(searchRepository.findLanguages(DEFAULT_WORKSPACE_ID, [])).resolves.toEqual([
         { language: 'en', chunks: 1 },
         { language: 'uk', chunks: 1 }
       ]);
-      await expect(searchRepository.findLanguages(DEFAULT_WORKSPACE_ID, 'washing')).resolves.toEqual([{ language: 'en', chunks: 1 }]);
+      await expect(searchRepository.findLanguages(DEFAULT_WORKSPACE_ID, ['Washing'])).resolves.toEqual([{ language: 'en', chunks: 1 }]);
+      await expect(searchRepository.findLanguages(DEFAULT_WORKSPACE_ID, ['washing', 'oven'])).resolves.toEqual([]);
     });
 
     it('skips documents that are not ready', async () => {
@@ -156,7 +264,7 @@ describe('SearchRepository (e2e, rag_test)', () => {
 
       await databaseService.query('UPDATE documents SET status = $1 WHERE id = $2', [DocumentStatusEnum.FAILED, documentId]);
 
-      await expect(searchRepository.findLanguages(DEFAULT_WORKSPACE_ID)).resolves.toEqual([]);
+      await expect(searchRepository.findLanguages(DEFAULT_WORKSPACE_ID, [])).resolves.toEqual([]);
     });
   });
 
@@ -173,7 +281,8 @@ describe('SearchRepository (e2e, rag_test)', () => {
         documentId,
         sourceFile: 'oven.md',
         title: 'Oven',
-        category: 'oven',
+        categories: ['oven'],
+        appliance: null,
         language: 'en',
         pageFrom: 1,
         pageTo: 1,
@@ -205,11 +314,58 @@ describe('SearchRepository (e2e, rag_test)', () => {
 
     it('filters by category when one is given', async () => {
       await store({ chunks: [chunk(0, [0, 1, 0])] });
-      await store({ sourceFile: 'washer.md', category: 'washing', fileHash: 'washer', chunks: [chunk(0, [1, 0, 0])] });
+      await store({ sourceFile: 'washer.md', categories: ['washing'], fileHash: 'washer', chunks: [chunk(0, [1, 0, 0])] });
 
-      const chunks = await searchRepository.findNearest(query({ category: 'oven' }));
+      const chunks = await searchRepository.findNearest(query({ categories: ['oven'] }));
 
-      expect(chunks.map(found => found.category)).toEqual(['oven']);
+      expect(chunks.map(found => found.categories)).toEqual([['oven']]);
+    });
+
+    it.each([
+      ['one shared category: both documents', ['kitchen'], ['microwave.md', 'oven.md']],
+      ['every category of one document: that document', ['kitchen', 'oven'], ['oven.md']],
+      ['another case', ['KITCHEN', 'Oven'], ['oven.md']],
+      ['a category given twice', ['oven', 'OVEN'], ['oven.md']],
+      ['categories no document has together: nothing', ['oven', 'microwave'], []],
+      ['an unknown category: nothing', ['garage'], []]
+    ])('searches the documents that have every category, %s', async (_case, categories, expected) => {
+      await store({ categories: ['kitchen', 'oven'], chunks: [chunk(0, [1, 0, 0])] });
+      await store({
+        sourceFile: 'microwave.md',
+        fileHash: 'microwave',
+        categories: ['Kitchen', 'microwave'],
+        appliance: null,
+        chunks: [chunk(0, [0.8, 0.6, 0])]
+      });
+
+      const chunks = await searchRepository.findNearest(query({ categories }));
+
+      expect(chunks.map(found => found.sourceFile).sort((left, right) => left.localeCompare(right))).toEqual(expected);
+    });
+
+    it('returns the categories of the document of each chunk in their order, and its kind of product', async () => {
+      await store({ categories: ['Kitchen', 'oven'], appliance: 'oven' });
+
+      const chunks = await searchRepository.findNearest(query());
+
+      expect(chunks.map(found => [found.categories, found.appliance])).toEqual([
+        [['Kitchen', 'oven'], 'oven'],
+        [['Kitchen', 'oven'], 'oven']
+      ]);
+    });
+
+    it('filters by categories only within the workspace', async () => {
+      await store({ categories: ['kitchen'], chunks: [chunk(0, [0, 1, 0])] });
+      await store({
+        workspaceId: OTHER_WORKSPACE_ID,
+        sourceFile: 'secret.md',
+        fileHash: 'secret',
+        categories: ['kitchen'],
+        appliance: null,
+        chunks: [chunk(0, [1, 0, 0])]
+      });
+
+      await expect(searchRepository.findNearest(query({ categories: ['kitchen'] }))).resolves.toMatchObject([{ sourceFile: 'oven.md' }]);
     });
 
     it('skips documents that are not ready', async () => {

@@ -26,13 +26,6 @@ export interface IDocumentsState {
   readonly isLoading: boolean;
 
   /**
-   * Categories the workspace already has, sorted
-   *
-   * @var {string[]}
-   */
-  readonly categories: readonly string[];
-
-  /**
    * A manual that is still queued or processing
    *
    * @var {IDocument | undefined}
@@ -52,6 +45,13 @@ export interface IDocumentsState {
    * @var {(document: IDocument) => void}
    */
   readonly onUploaded: (document: IDocument) => void;
+
+  /**
+   * Gives a manual new categories and puts it on the list as the API returns it
+   *
+   * @var {(id: string, categories: readonly string[]) => Promise<void>}
+   */
+  readonly updateCategories: (id: string, categories: readonly string[]) => Promise<void>;
 
   /**
    * Deletes a manual and takes it off the list

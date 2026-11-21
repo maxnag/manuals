@@ -43,13 +43,13 @@ describe('SignOutButton (unit)', () => {
 
   it('forgets the chat history of the tab, so the next user of the browser does not see it', async () => {
     jest.mocked(request).mockResolvedValue(undefined);
-    writeChatHistory('user-a', [{ id: '1', question: 'E-5?', category: undefined }]);
+    writeChatHistory('user-a', [{ id: '1', question: 'E-5?', categories: undefined }]);
     render(<SignOutButton />);
 
     await userEvent.setup().click(screen.getByRole('button', { name: 'Sign out' }));
 
     expect(readChatHistory('user-a')).toEqual([]);
-    expect(sessionStorage.getItem('manuals:chat:user-a')).toBeNull();
+    expect(sessionStorage.getItem('manuals:chat:v2:user-a')).toBeNull();
   });
 
   it('describes a failure that is not an Error', async () => {

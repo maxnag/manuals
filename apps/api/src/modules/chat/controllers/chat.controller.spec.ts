@@ -41,8 +41,8 @@ describe('ChatController (unit)', () => {
     const response = { answer: 'Ответ' } as IChatResponse;
     const askSpy = jest.spyOn(chatService, 'ask').mockResolvedValue(response);
 
-    await expect(controller.create({ question: 'Вопрос', category: 'oven' }, WORKSPACE_ID)).resolves.toBe(response);
-    expect(askSpy).toHaveBeenCalledWith({ workspaceId: WORKSPACE_ID, question: 'Вопрос', category: 'oven' });
+    await expect(controller.create({ question: 'Вопрос', categories: ['oven'] }, WORKSPACE_ID)).resolves.toBe(response);
+    expect(askSpy).toHaveBeenCalledWith({ workspaceId: WORKSPACE_ID, question: 'Вопрос', categories: ['oven'] });
   });
 
   it('lets 503 through when no chat provider is available', async () => {

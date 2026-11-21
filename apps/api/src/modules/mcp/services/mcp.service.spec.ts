@@ -33,7 +33,8 @@ const CHUNK: IRankedChunk = {
   documentId: 'd1',
   sourceFile: 'oven.pdf',
   title: 'Oven',
-  category: 'oven',
+  categories: ['oven'],
+  appliance: null,
   content: 'E-5 — temperature sensor fault',
   language: 'ru',
   pageFrom: 12,
@@ -142,24 +143,29 @@ describe('McpService (unit)', () => {
     expect(service).toBeDefined();
   });
 
-  it('lists both tools with the search arguments', async () => {
+  it('lists both tools with their arguments, the categories as lists', async () => {
     const { result } = await request('tools/list', {});
-    const tools = (result as { tools: { name: string; inputSchema: { required?: string[] } }[] }).tools;
+    const tools = (
+      result as { tools: { name: string; inputSchema: { required?: string[]; properties?: Record<string, { type?: string }> } }[] }
+    ).tools;
 
     expect(tools.map(tool => tool.name)).toEqual([MCP_TOOL_SEARCH, MCP_TOOL_CATEGORIES]);
     expect(tools[0]?.inputSchema.required).toEqual(['query']);
+    expect(tools[0]?.inputSchema.properties?.categories?.type).toBe('array');
+    expect(tools[1]?.inputSchema.required).toBeUndefined();
+    expect(tools[1]?.inputSchema.properties?.selected?.type).toBe('array');
   });
 
   it('retrieves from the configured workspace and returns the passages', async () => {
     const retrieveSpy = jest.spyOn(retrievalService, 'retrieve').mockResolvedValue(RETRIEVAL);
 
-    const result = await callTool(MCP_TOOL_SEARCH, { query: ` ${ANALYZED.question} `, category: 'oven' });
+    const result = await callTool(MCP_TOOL_SEARCH, { query: ` ${ANALYZED.question} `, categories: ['oven'] });
 
     expect(result.isError).toBeUndefined();
     expect(retrieveSpy).toHaveBeenCalledWith({
       workspaceId: WORKSPACE_ID,
       question: ANALYZED.question,
-      category: 'oven',
+      categories: ['oven'],
       providers: PROVIDERS
     });
     expect(payloadOf(result)).toEqual({
@@ -170,7 +176,8 @@ describe('McpService (unit)', () => {
         {
           source_file: 'oven.pdf',
           title: 'Oven',
-          category: 'oven',
+          categories: ['oven'],
+          appliance: null,
           page_from: 12,
           page_to: 13,
           section: '6. Error codes',
@@ -196,6 +203,36 @@ describe('McpService (unit)', () => {
     }
   );
 
+  it('searches every manual when no category is given', async () => {
+    const retrieveSpy = jest.spyOn(retrievalService, 'retrieve').mockResolvedValue(RETRIEVAL);
+
+    await callTool(MCP_TOOL_SEARCH, { query: 'E-5' });
+
+    expect(retrieveSpy).toHaveBeenCalledWith(expect.objectContaining({ categories: [] }));
+  });
+
+  it('passes several categories trimmed, for the manuals that have all of them', async () => {
+    const retrieveSpy = jest.spyOn(retrievalService, 'retrieve').mockResolvedValue(RETRIEVAL);
+
+    await callTool(MCP_TOOL_SEARCH, { query: 'E-5', categories: [' kitchen ', 'oven'] });
+
+    expect(retrieveSpy).toHaveBeenCalledWith(expect.objectContaining({ categories: ['kitchen', 'oven'] }));
+  });
+
+  it.each([
+    ['a category with the separator', ['kitchen, oven']],
+    ['an empty category', [' ']],
+    ['six categories', ['a', 'b', 'c', 'd', 'e', 'f']],
+    ['a category that is not a list', 'oven']
+  ])('rejects %s before retrieving', async (_case, categories) => {
+    const retrieveSpy = jest.spyOn(retrievalService, 'retrieve');
+
+    const result = await callTool(MCP_TOOL_SEARCH, { query: 'E-5', categories });
+
+    expect(result.isError).toBe(true);
+    expect(retrieveSpy).not.toHaveBeenCalled();
+  });
+
   it('rejects an empty query before retrieving', async () => {
     const retrieveSpy = jest.spyOn(retrievalService, 'retrieve');
 
@@ -218,10 +255,27 @@ describe('McpService (unit)', () => {
   });
 
   it('lists the categories of the configured workspace', async () => {
-    const categories = [{ category: 'oven', documents: 1, languages: ['ro', 'uk'] }];
+    const categories = [{ category: 'oven', documents: 1, languages: ['ro', 'uk'], selected: false }];
     const listSpy = jest.spyOn(searchService, 'listCategories').mockResolvedValue(categories);
 
     expect(payloadOf(await callTool(MCP_TOOL_CATEGORIES))).toEqual(categories);
-    expect(listSpy).toHaveBeenCalledWith(WORKSPACE_ID);
+    expect(listSpy).toHaveBeenCalledWith(WORKSPACE_ID, []);
+  });
+
+  it('lists the categories that go with the selected ones, trimmed', async () => {
+    const listSpy = jest.spyOn(searchService, 'listCategories').mockResolvedValue([]);
+
+    await callTool(MCP_TOOL_CATEGORIES, { selected: [' kitchen', 'oven '] });
+
+    expect(listSpy).toHaveBeenCalledWith(WORKSPACE_ID, ['kitchen', 'oven']);
+  });
+
+  it('rejects six selected categories before listing', async () => {
+    const listSpy = jest.spyOn(searchService, 'listCategories');
+
+    const result = await callTool(MCP_TOOL_CATEGORIES, { selected: ['a', 'b', 'c', 'd', 'e', 'f'] });
+
+    expect(result.isError).toBe(true);
+    expect(listSpy).not.toHaveBeenCalled();
   });
 });

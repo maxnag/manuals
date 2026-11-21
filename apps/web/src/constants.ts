@@ -74,9 +74,10 @@ export const BFF_RESOURCES: ReadonlySet<string> = new Set(['documents', 'chat', 
 export const BFF_MAX_PATH_SEGMENTS = 3;
 
 /**
- * Methods whose request body the BFF forwards: uploads and questions (POST), stored API keys (PUT)
+ * Methods whose request body the BFF forwards: uploads and questions (POST), stored API keys (PUT),
+ * new categories of a manual (PATCH)
  */
-export const BFF_METHODS_WITH_BODY: ReadonlySet<string> = new Set(['POST', 'PUT']);
+export const BFF_METHODS_WITH_BODY: ReadonlySet<string> = new Set(['POST', 'PUT', 'PATCH']);
 
 /**
  * Request headers forwarded to the API: the multipart boundary of an upload lives in content-type; range, if-range and
@@ -193,6 +194,12 @@ export const PDF_CURRENT_PAGE_LINE = 0.3;
 export const CHAT_HISTORY_STORAGE_PREFIX = 'manuals:chat:';
 
 /**
+ * Version of the stored chat history, part of its key: a history written in another shape (e.g. before a source had a
+ * list of categories) is never read back, and clearing by CHAT_HISTORY_STORAGE_PREFIX still removes it
+ */
+export const CHAT_HISTORY_FORMAT_VERSION = 2;
+
+/**
  * Exchanges the chat history keeps, the newest: each carries the text of its fragments, and sessionStorage holds about 5 MB
  */
 export const CHAT_HISTORY_MAX_EXCHANGES = 20;
@@ -213,9 +220,16 @@ export const DOCUMENTS_POLL_INTERVAL_MS = 2000;
 export const DOCUMENTS_CACHE_KEY = 'documents';
 
 /**
- * SWR cache key of the categories the chat can be restricted to
+ * First element of the SWR cache key of a category list; the rest are the selected categories, so the list of every
+ * category and each narrowed list are cached apart, and all of them are revalidated by this prefix
  */
 export const CATEGORIES_CACHE_KEY = 'categories';
+
+/**
+ * Most category chips shown under a category field: enough to choose from at a glance, few enough for a phone screen;
+ * typing narrows the rest
+ */
+export const CATEGORY_SUGGESTIONS_LIMIT = 8;
 
 /**
  * SWR cache key of the provider settings; the settings page and the "add your key" banners share it

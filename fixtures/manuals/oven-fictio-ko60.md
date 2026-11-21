@@ -1,6 +1,6 @@
 ---
 title: Духовой шкаф Fictio KO-60
-category: oven
+categories: [oven, kitchen]
 languages: [ru]
 fictional: true
 ---

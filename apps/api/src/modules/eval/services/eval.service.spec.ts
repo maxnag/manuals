@@ -39,7 +39,8 @@ const source = (overrides: Partial<ISource> = {}): ISource => ({
   source_file: 'oven.md',
   page: null,
   section: '6. Error codes',
-  category: 'oven',
+  categories: ['oven'],
+  appliance: null,
   language: 'en',
   score: 0.7,
   ...overrides
@@ -53,7 +54,7 @@ const evalCase = (overrides: Partial<IEvalCase> = {}): IEvalCase => ({
   kind: EvalKindEnum.ANSWERABLE,
   question: 'What does E-5 mean?',
   language: 'en',
-  category: 'oven',
+  categories: ['oven'],
   expected: {
     behavior: EvalBehaviorEnum.ANSWER,
     relevant: [{ source: 'oven.md', section: '6.' }],
@@ -69,7 +70,6 @@ const evalCase = (overrides: Partial<IEvalCase> = {}): IEvalCase => ({
 const answer = (overrides: Partial<IChatResponse> = {}): IChatResponse => ({
   answer: 'E-5 is the temperature sensor [oven.md, 6. Error codes].',
   answer_language: 'en',
-  category: 'oven',
   sources: [source()],
   used_chunks: [],
   provider: 'openai',
@@ -169,7 +169,7 @@ describe('EvalService (unit)', () => {
       ]);
     });
 
-    it('searches the workspace and category of the case', async () => {
+    it('searches the workspace and categories of the case', async () => {
       const findSpy = jest.spyOn(retrievalService, 'find');
 
       await service.evaluate(evalCase(), { workspaceId: WORKSPACE_ID, retrievalOnly: true });
@@ -177,7 +177,7 @@ describe('EvalService (unit)', () => {
       expect(findSpy).toHaveBeenCalledWith({
         workspaceId: WORKSPACE_ID,
         question: 'What does E-5 mean?',
-        category: 'oven',
+        categories: ['oven'],
         providers: PROVIDERS
       });
     });

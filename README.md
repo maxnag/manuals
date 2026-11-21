@@ -16,8 +16,13 @@ LangChain or LlamaIndex. Any LLM or embedding provider can be plugged in; local 
   in the language of the question — even one no manual is written in. Close languages are told apart: a Russian
   question to a Ukrainian manual is answered in Russian. Hebrew and Arabic answers are shown right to left.
 - **Honest "not found".** When nothing in the manuals is similar enough, the model is not called at all. Guardrails
-  catch error codes that no manual mentions, questions that fit several appliances (a clarifying question comes back)
-  and answers that cite numbers or codes missing from the context.
+  catch error codes that no manual mentions before the model is called, and answers that cite numbers or codes missing
+  from the context after it. When the fragments describe several appliances and the question does not say which one,
+  the model asks which one is meant.
+- **Categories to narrow the search.** A manual has one to five categories of your own ("kitchen", "oven"), compared
+  without regard to case; choosing several searches only the manuals that have all of them, and the list of categories
+  offers only those that go together with the chosen ones. What kind of product a manual is for is named
+  automatically, so how you tag a manual never changes how well it is found.
 - **Private by default.** Every account gets its own workspace; every query is filtered by it. Sign-in is email and
   password (argon2id); without an account only the sign-in pages open.
 - **Any provider.** OpenAI-compatible APIs (Ollama, OpenAI, DeepSeek, Gemini, any custom server) and Anthropic, with a
@@ -29,11 +34,12 @@ LangChain or LlamaIndex. Any LLM or embedding provider can be plugged in; local 
 
 ```
 Upload ─► parse PDF ─► clean ─► detect language per block ─► structure (headings, tables) ─► chunk (tokens)
-       ─► embed ─► PostgreSQL + pgvector (one HNSW index per embedding model)
+       ─► name the kind of product (LLM, once per manual) ─► embed ─► PostgreSQL + pgvector (one HNSW index per embedding model)
 
 Question ─► detect its language ─► translate into the languages of the documents
-         ─► embed every variant ─► vector search ─► rank fusion (RRF) ─► drop translations of the same text ─► top-k
-         ─► guardrails: similarity threshold, unknown error code, ambiguity
+         ─► embed every variant ─► vector search within the chosen categories ─► rank fusion (RRF)
+         ─► drop translations of the same text ─► top-k
+         ─► guardrails: similarity threshold, unknown error code
          ─► LLM with the fragments as data ─► citations [file, p. N] ─► post-validation ─► answer
 ```
 
@@ -45,6 +51,8 @@ Question ─► detect its language ─► translate into the languages of the d
 | Threshold per embedding model, calibrated by the eval | Similarities of different models are not comparable |
 | Near ties of close languages are broken by their alphabets, never by the language of the documents on a full sentence | Russian and Ukrainian score within 0.01 of each other; leaning to the manual's language answered Russian questions in Ukrainian |
 | What a chat model accepts (temperature, the lowest reasoning effort, the name of the token limit) lives in the model catalog | Models of one provider differ: `gpt-5-nano` rejects `reasoning_effort: none`, `gpt-6` models reject `minimal` |
+| Categories are flat tags (many-to-many); several chosen ones narrow the search (AND) | A tree breaks on a manual that belongs to two branches; a filter that widens with every choice rarely helps |
+| The categories of the user filter, they never go into an embedding; the kind of product does, named once per manual by an LLM | A tag shared by many manuals ("kitchen") pulls their vectors together and blurs them, and users tag carelessly; a manual titled by a model code ("EOE8P39WV") still needs "oven" next to it |
 | Fragments go to the model as tagged data, never as instructions | A manual (an uploaded PDF) can contain a prompt injection |
 | The browser talks to a Next.js backend-for-frontend | The session token stays in an httpOnly cookie, out of reach of page scripts |
 
@@ -108,6 +116,7 @@ openssl rand -base64 48              # paste the output into AUTH_JWT_SECRET
 | Session lifetime | `AUTH_SESSION_TTL_DAYS` | Days a user stays signed in without visiting; the web app renews the token after half of that (default 30) |
 | Chat model | `OLLAMA_CHAT_MODEL` | To use another local model than `qwen3.8:27b-mlx` (any model pulled into Ollama) |
 | Cloud chat providers | `CHAT_PROVIDERS`, `<PROVIDER>_API_KEY`, `<PROVIDER>_CHAT_MODEL` | Optional. A fallback chain, tried left to right, e.g. `CHAT_PROVIDERS=anthropic,ollama` with `ANTHROPIC_API_KEY` and `ANTHROPIC_CHAT_MODEL`. What the model accepts comes from the model catalog (`models`); a model the catalog does not list gets the defaults of its provider and a warning in the log |
+| Who pays for the models | `PROVIDER_ENV_FALLBACK`, `PROVIDER_KEY_ENCRYPTION_KEYS` | `true` (the template): a workspace without a key of its own uses the providers of `.env`. `false`: every user stores an OpenAI key in **Settings**, encrypted with the master keys (required then); without one, uploads and questions are refused (`409 provider_key_missing`) |
 | Ports | `POSTGRES_PORT` + port in `DATABASE_URL`, `DATABASE_URL_TEST` | When 5432 is taken — both must match |
 | | `REDIS_PORT` + port in `REDIS_URL` | When 6579 is taken — both must match |
 | | `API_PORT` + port in `API_URL` | When 3001 is taken — both must match |
@@ -159,10 +168,12 @@ pnpm dev                             # API + web
 
 ### 6. Upload a manual and ask
 
-Open the web app, create an account, then go to **My manuals** and drop a PDF. It is processed in the background; once its status is **Ready**, go
-to **Chat** and ask in any language. The answer comes in the language of the question, with citations
-`[file, p. N]`, its sources and similarity scores; **Show context** reveals every fragment the model was given.
-Every account has its own private workspace. The same works over HTTP, see below.
+Open the web app, create an account, then go to **My manuals**, drop a PDF and give it one to five categories: pick
+the ones the workspace has from the chips under the field or type a new one. It is processed in the background; once
+its status is **Ready**, go to **Chat** and ask in any language, about every manual or only those of some categories.
+The answer comes in the language of the question, with citations `[file, p. N]`, its sources and similarity scores;
+**Show context** reveals every fragment the model was given. **Edit categories** in the list changes the categories of
+a manual without indexing it again. Every account has its own private workspace. The same works over HTTP, see below.
 
 An upload is identified by its content, not its name: the same PDF uploaded again, under any name, returns the
 document you already have, and a different PDF under a name you already have becomes a new document,
@@ -171,7 +182,9 @@ document you already have, and a different PDF under a name you already have bec
 To try the system without your own PDF, `pnpm ingest` indexes the sample manuals from
 [`fixtures/manuals`](fixtures/manuals) into a shared CLI workspace — the one the MCP server and `pnpm eval` use.
 The CLI works the other way: it keeps a directory in sync, so a file path is one document, and ingesting an edited
-file stores a new version of it, re-embedding only the chunks that changed.
+file stores a new version of it, re-embedding only the chunks that changed. The categories of a Markdown manual come
+from its frontmatter (`categories: [oven, kitchen]`); a PDF needs them on the command line
+(`pnpm ingest -- --file my-oven.pdf --categories oven,kitchen`).
 
 ## Ask a question over HTTP
 
@@ -185,15 +198,38 @@ SESSION=$(curl -s -X POST $API/auth/register -H 'Content-Type: application/json'
 TOKEN=$(echo "$SESSION" | jq -r .token)
 
 curl -s -X POST $API/documents -H "Authorization: Bearer $TOKEN" \
-  -F file=@my-oven.pdf -F category=oven                       # 202: processed in the background
+  -F file=@my-oven.pdf -F categories=oven -F categories=kitchen  # 202: processed in the background
 curl -s $API/documents -H "Authorization: Bearer $TOKEN"      # wait for status "ready"
+curl -s -X PATCH $API/documents/<id> -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"categories": ["oven", "kitchen", "Bosch"]}'           # new categories; the manual is not indexed again
 
 curl -s -X POST $API/chat -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"question": "How do I start pyrolytic cleaning?"}'
+
+curl -s $API/categories -H "Authorization: Bearer $TOKEN"     # every category, with documents and languages
+curl -s "$API/categories?selected=kitchen" -H "Authorization: Bearer $TOKEN"  # the ones that go with "kitchen"
+curl -s -X POST $API/chat -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"question": "How do I start pyrolytic cleaning?", "categories": ["kitchen", "oven"]}'
 ```
 
-The response holds the `answer`, its `sources` (file, page, section, language, score) and the `used_chunks`.
+`categories` is a repeated form field of an upload (one to five, no commas in a name) and a list in a question: only
+the manuals that have every one of them are searched. The response holds the `answer`, its `sources` (file, page,
+section, language, score, the categories of the manual and the kind of product it is for) and the `used_chunks`.
 The same endpoints can be tried in Swagger UI.
+
+### Manuals, questions and keys
+
+| Route | What it does |
+|---|---|
+| `POST /api/documents` | Uploads a PDF (multipart: `file`, `categories` repeated 1–5, optional `title` and `languages`) for background processing, `202`. The same file again returns the document the workspace has; `409 provider_key_missing` when the workspace has no API key and the server lends none |
+| `GET /api/documents`, `GET /api/documents/:id` | Manuals of the workspace: status, categories, kind of product, languages, pages, chunks |
+| `GET /api/documents/:id/file` | The stored PDF, whole or a byte range (`206`), with an `ETag` (`304`); `?download=true` as an attachment |
+| `PATCH /api/documents/:id` | Replaces every category of the manual (`{"categories": […]}`) without indexing it again; `409` while it is being processed |
+| `DELETE /api/documents/:id` | Deletes the manual with its chunks, vectors and file; `409` while it is being processed |
+| `GET /api/categories` | Categories with the number of manuals and their languages; with `?selected=a&selected=b`, only those of the manuals that have all of them, the selected ones marked |
+| `POST /api/chat` | `{"question", "categories"?}` → the answer, its sources and fragments; `guardrail` says why nothing was found |
+| `GET /api/settings/providers` | Providers, their chat models and prices, and the keys the workspace stored |
+| `PUT`, `DELETE /api/settings/providers/:provider` | Stores a key (checked with the provider first, `422` when refused) and the chat model, or deletes the key |
 
 ### Accounts and sessions
 
@@ -357,8 +393,8 @@ returns the passages to the calling model instead of generating an answer.
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `search_appliance_docs` | `query`, optional `category` | Top passages with `source_file`, pages, `section`, `language`, `score`; empty `results` when the best similarity is below the threshold of the embedding model |
-| `list_categories` | — | Categories of the manuals, with document count and languages |
+| `search_appliance_docs` | `query`, optional `categories` (the manuals must have all of them) | Top passages with `source_file`, pages, `section`, `language`, `score`, the categories of the manual and its kind of product; empty `results` when the best similarity is below the threshold of the embedding model |
+| `list_categories` | optional `selected` | Categories of the manuals, with document count and languages; with `selected`, only those of the manuals that have every selected one |
 
 Setup:
 
@@ -414,7 +450,7 @@ eval/         eval questions
 - Hybrid search (PostgreSQL full-text + vectors) and a reranker, for codes that embeddings blur (`E-3` vs `E-5`)
 - Figures in PDFs described by a vision model, so control panels and labels become searchable
 - Follow-up questions with conversation history, streamed answers
-- Editing a manual's category and title, S3 storage, the eval and the end-to-end tests in CI, scheduled off-site backups
+- Editing a manual's title, S3 storage, the eval and the end-to-end tests in CI, scheduled off-site backups
 
 ## License
 

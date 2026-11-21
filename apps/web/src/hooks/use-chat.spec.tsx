@@ -14,12 +14,11 @@ import { useChat } from './use-chat';
 
 jest.mock('../client/request');
 
-const CATEGORIES: ICategory[] = [{ category: 'oven', documents: 2, languages: ['en'] }];
+const CATEGORIES: ICategory[] = [{ category: 'oven', documents: 2, languages: ['en'], selected: false }];
 
 const ANSWER: IChatResponse = {
   answer: 'Clean the filter [oven.pdf, p. 12]',
   answer_language: 'en',
-  category: 'oven',
   sources: [],
   used_chunks: [],
   provider: 'ollama'
@@ -92,11 +91,11 @@ describe('useChat (unit)', () => {
     let asked: Promise<void> = Promise.resolve();
 
     act(() => {
-      asked = result.current.ask({ question: 'E-5?', category: 'oven' });
+      asked = result.current.ask({ question: 'E-5?', categories: ['oven'] });
     });
 
     expect(result.current.asking).toBe(true);
-    expect(result.current.exchanges[0]).toEqual(expect.objectContaining({ question: 'E-5?', category: 'oven' }));
+    expect(result.current.exchanges[0]).toEqual(expect.objectContaining({ question: 'E-5?', categories: ['oven'] }));
     expect(result.current.exchanges[0]?.response).toBeUndefined();
 
     await act(async () => {
@@ -116,7 +115,7 @@ describe('useChat (unit)', () => {
     await act(async () => result.current.ask({ question: 'second' }));
 
     expect(result.current.exchanges.map(exchange => exchange.question)).toEqual(['second', 'first']);
-    expect(result.current.exchanges[1]?.category).toBeUndefined();
+    expect(result.current.exchanges[1]?.categories).toBeUndefined();
     expect(new Set(result.current.exchanges.map(exchange => exchange.id)).size).toBe(2);
   });
 
@@ -169,7 +168,7 @@ describe('useChat (unit)', () => {
       await act(async () => userA.result.current.ask({ question: 'E-5?' }));
       userA.unmount();
 
-      expect(sessionStorage.getItem('manuals:chat:user-a')).toContain('E-5?');
+      expect(sessionStorage.getItem('manuals:chat:v2:user-a')).toContain('E-5?');
       expect((await renderChat('user-b')).result.current.exchanges).toEqual([]);
     });
 
@@ -184,14 +183,14 @@ describe('useChat (unit)', () => {
         asked = result.current.ask({ question: 'E-5?' });
       });
 
-      expect(sessionStorage.getItem('manuals:chat:user-a')).toBeNull();
+      expect(sessionStorage.getItem('manuals:chat:v2:user-a')).toBeNull();
 
       await act(async () => {
         finish(ANSWER);
         await asked;
       });
 
-      expect(sessionStorage.getItem('manuals:chat:user-a')).toContain('E-5?');
+      expect(sessionStorage.getItem('manuals:chat:v2:user-a')).toContain('E-5?');
     });
 
     it('stores a failed question with its reason as well', async () => {
@@ -200,7 +199,7 @@ describe('useChat (unit)', () => {
 
       await act(async () => result.current.ask({ question: 'E-5?' }));
 
-      expect(sessionStorage.getItem('manuals:chat:user-a')).toContain('No chat provider is available');
+      expect(sessionStorage.getItem('manuals:chat:v2:user-a')).toContain('No chat provider is available');
     });
 
     it('removes the stored history on clear', async () => {
@@ -210,13 +209,13 @@ describe('useChat (unit)', () => {
       await act(async () => result.current.ask({ question: 'E-5?' }));
       act(() => result.current.clear());
 
-      expect(sessionStorage.getItem('manuals:chat:user-a')).toBeNull();
+      expect(sessionStorage.getItem('manuals:chat:v2:user-a')).toBeNull();
     });
   });
 
   it('renders no history on the server, where sessionStorage does not exist, so hydration matches', () => {
     fakeAPI(() => Promise.resolve(ANSWER));
-    writeChatHistory('user-a', [{ id: '1', question: 'E-5?', category: undefined, response: ANSWER }]);
+    writeChatHistory('user-a', [{ id: '1', question: 'E-5?', categories: undefined, response: ANSWER }]);
 
     /**
      * Prints the number of exchanges the hook gives

@@ -22,11 +22,11 @@ interface IChatExchangeProps {
   readonly question: string;
 
   /**
-   * Category the question was restricted to; undefined for all manuals
+   * Categories the question was restricted to: the manuals that have all of them; undefined or empty for all manuals
    *
-   * @var {string | undefined}
+   * @var {string[] | undefined}
    */
-  readonly category: string | undefined;
+  readonly categories: readonly string[] | undefined;
 
   /**
    * Answer; undefined while it is being generated or when the request failed
@@ -92,16 +92,32 @@ const AnswerContext = ({ response }: Readonly<{ response: IChatResponse }>): Rea
 );
 
 /**
- * One question with its answer: badges, the answer with highlighted citations, sources and the full context. One
- * category is shown, top right: the one the question was asked within, or, for a question to all manuals, the one the
- * answer is about; within a category the answer is always about it, so a second badge would repeat the first
+ * The kind of product of the cited manuals when they all are of the same, named kind; nothing otherwise
+ *
+ * @param {IChatResponse | undefined} response
+ *
+ * @returns {string[]}
+ */
+const sharedAppliance = (response: IChatResponse | undefined): string[] => {
+  const appliances = new Set(response?.sources.map(source => source.appliance) ?? []);
+  const [appliance] = appliances;
+
+  return appliances.size === 1 && appliance !== null && appliance !== undefined ? [appliance] : [];
+};
+
+/**
+ * One question with its answer: badges, the answer with highlighted citations, sources and the full context. The
+ * badges top right are the categories the question was asked within, or, for a question to all manuals, the kind of
+ * product of the cited manuals when they share one; within categories the answer is always about them, so more badges
+ * would repeat them
  *
  * @param {IChatExchangeProps} props
  *
  * @returns {ReactNode}
  */
-export const ChatExchange = ({ question, category, response, error }: IChatExchangeProps): ReactNode => {
-  const shownCategory = category ?? response?.category ?? null;
+export const ChatExchange = ({ question, categories, response, error }: IChatExchangeProps): ReactNode => {
+  const asked = categories !== undefined && categories.length > 0;
+  const shownCategories = asked ? categories : sharedAppliance(response);
 
   return (
     <article className="space-y-3 rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
@@ -109,13 +125,14 @@ export const ChatExchange = ({ question, category, response, error }: IChatExcha
         <p dir="auto" className="min-w-0 flex-1 font-medium wrap-anywhere whitespace-pre-wrap">
           {question}
         </p>
-        {shownCategory && (
+        {shownCategories.map(shown => (
           <span
-            title={category ? 'Asked within this category' : 'Category the answer is about'}
+            key={shown}
+            title={asked ? 'Asked within this category' : 'Kind of product the answer is about'}
             className="rounded bg-zinc-100 px-1.5 py-0.5 text-xs text-zinc-500 dark:bg-zinc-800">
-            {shownCategory}
+            {shown}
           </span>
-        )}
+        ))}
       </div>
 
       {!response && !error && <p className="animate-pulse text-sm text-zinc-500">Searching the manuals and writing the answer…</p>}
@@ -142,7 +159,7 @@ export const ChatExchange = ({ question, category, response, error }: IChatExcha
               <p className="text-xs text-zinc-500">
                 Sources <span className="text-zinc-400 dark:text-zinc-600">· page, language of the fragment, match to the question</span>
               </p>
-              <SourceList sources={response.sources} />
+              <SourceList sources={response.sources} askedWithin={asked ? categories : []} />
             </div>
           )}
 

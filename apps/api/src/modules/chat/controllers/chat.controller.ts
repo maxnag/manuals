@@ -9,8 +9,9 @@ import {
   ApiUnauthorizedResponse
 } from '@nestjs/swagger';
 
-import { IChatResponse } from '@manuals/shared';
+import { DOCUMENT_CATEGORIES_MAX, IChatResponse } from '@manuals/shared';
 
+import { categoryList } from '../../../helpers/category.helper';
 import { WorkspaceId } from '../../session/decorators/workspace-id.decorator';
 import { WorkspaceGuard } from '../../session/guards/workspace.guard';
 import { ChatRequestDTO } from '../DTOs/chat.d-t-o';
@@ -46,10 +47,10 @@ export class ChatController {
       'Returns "not found" in that language when the manuals have no answer.'
   })
   @ApiOkResponse({ description: 'Answer, its sources and the fragments the model saw; `guardrail` tells why an answer was limited' })
-  @ApiBadRequestResponse({ description: 'Empty or too long question or category' })
+  @ApiBadRequestResponse({ description: `Empty or too long question or category, or more than ${DOCUMENT_CATEGORIES_MAX} categories` })
   @ApiUnauthorizedResponse({ description: 'Missing, invalid or expired session token (`code: invalid_session`)' })
   @ApiServiceUnavailableResponse({ description: 'Every chat provider is unavailable (`code: providers_unavailable`)' })
   create(@Body() body: ChatRequestDTO, @WorkspaceId() workspaceId: string): Promise<IChatResponse> {
-    return this.chatService.ask({ workspaceId, question: body.question, category: body.category });
+    return this.chatService.ask({ workspaceId, question: body.question, categories: categoryList(body.categories) });
   }
 }

@@ -110,10 +110,10 @@ describe('QueryAnalyzerService (unit)', () => {
         workspaceId: WORKSPACE_ID,
         providers: PROVIDERS,
         question: 'Как включить блокировку от детей?',
-        category: 'washing'
+        categories: ['washing']
       });
 
-      expect(jest.spyOn(searchRepository, 'findLanguages')).toHaveBeenCalledWith(WORKSPACE_ID, 'washing');
+      expect(jest.spyOn(searchRepository, 'findLanguages')).toHaveBeenCalledWith(WORKSPACE_ID, ['washing']);
       expect(findSpy).toHaveBeenCalledWith('Как включить блокировку от детей?', ['en'], PROVIDERS.chat);
     });
 

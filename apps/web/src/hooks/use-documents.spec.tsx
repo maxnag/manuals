@@ -7,6 +7,7 @@ import { DocumentStatusEnum, type IDocument } from '@manuals/shared';
 import { request } from '../client/request';
 import { RequestError } from '../client/request-error';
 import type { IDocumentsState } from '../interfaces/documents-state.interface';
+import { useCategories } from './use-categories';
 import { useDocuments } from './use-documents';
 
 jest.mock('../client/request');
@@ -23,7 +24,8 @@ const doc = (overrides: Partial<IDocument> = {}): IDocument => ({
   id: 'd1',
   source_file: 'oven.pdf',
   title: 'Fictio KO60',
-  category: 'oven',
+  categories: ['oven'],
+  appliance: null,
   languages: ['en'],
   status: DocumentStatusEnum.READY,
   error: null,
@@ -74,12 +76,11 @@ describe('useDocuments (unit)', () => {
     jest.resetAllMocks();
   });
 
-  it('gives the list, its categories once each and sorted, and nothing in progress', async () => {
-    api.documents = [doc({ id: 'a', category: 'oven' }), doc({ id: 'b', category: 'hob' }), doc({ id: 'c', category: 'oven' })];
+  it('gives the list and nothing in progress', async () => {
+    api.documents = [doc({ id: 'a', categories: ['oven'] }), doc({ id: 'b', categories: ['hob'] }), doc({ id: 'c', categories: ['oven'] })];
     const { result } = await renderDocuments();
 
     expect(result.current.documents).toHaveLength(3);
-    expect(result.current.categories).toEqual(['hob', 'oven']);
     expect(result.current.processing).toBeUndefined();
     expect(result.current.uploadFormKey).toBe(0);
   });
@@ -128,6 +129,39 @@ describe('useDocuments (unit)', () => {
     expect(result.current.uploadFormKey).toBe(0);
   });
 
+  it('gives a manual new categories: the list shows it as the API returns it, and the categories are read again', async () => {
+    api.documents = [doc({ id: 'a', categories: ['oven'] }), doc({ id: 'b' })];
+    const { result } = renderHook(() => ({ documents: useDocuments(), categories: useCategories() }), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>{children}</SWRConfig>
+      )
+    });
+    const categoryReads = (): number => jest.mocked(request).mock.calls.filter(([path]) => path === 'categories').length;
+
+    await waitFor(() => expect(result.current.documents.isLoading).toBe(false));
+    await waitFor(() => expect(categoryReads()).toBe(1));
+    jest.mocked(request).mockResolvedValueOnce(doc({ id: 'a', categories: ['Kitchen', 'oven'] }));
+
+    await act(async () => result.current.documents.updateCategories('a', ['kitchen', 'oven']));
+
+    expect(request).toHaveBeenCalledWith(
+      'documents/a',
+      expect.objectContaining({ method: 'PATCH', body: '{"categories":["kitchen","oven"]}' })
+    );
+    expect(result.current.documents.documents?.map(document => document.categories)).toEqual([['Kitchen', 'oven'], ['oven']]);
+    expect(categoryReads()).toBe(2);
+  });
+
+  it('keeps the list when new categories are refused, and passes the reason on', async () => {
+    api.documents = [doc({ id: 'a', categories: ['oven'] })];
+    const { result } = await renderDocuments();
+
+    jest.mocked(request).mockRejectedValueOnce(new RequestError(409, 'The document is being processed'));
+
+    await act(async () => expect(result.current.updateCategories('a', ['hob'])).rejects.toThrow('The document is being processed'));
+    expect(result.current.documents?.[0]?.categories).toEqual(['oven']);
+  });
+
   it('deletes a manual and takes it off the list', async () => {
     api.documents = [doc({ id: 'a' }), doc({ id: 'b' })];
     const { result } = await renderDocuments();
@@ -159,5 +193,26 @@ describe('useDocuments (unit)', () => {
 
     await waitFor(() => expect(result.current.documents).toHaveLength(1));
     expect(result.current.error).toBeUndefined();
+  });
+
+  it('reads the categories again after an upload and after a delete: both change them and their numbers', async () => {
+    api.documents = [doc({ id: 'a' })];
+    const { result } = renderHook(() => ({ documents: useDocuments(), categories: useCategories() }), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>{children}</SWRConfig>
+      )
+    });
+    const categoryReads = (): number => jest.mocked(request).mock.calls.filter(([path]) => path === 'categories').length;
+
+    await waitFor(() => expect(result.current.documents.isLoading).toBe(false));
+    await waitFor(() => expect(categoryReads()).toBe(1));
+
+    act(() => result.current.documents.onUploaded(doc({ id: 'new' })));
+
+    await waitFor(() => expect(categoryReads()).toBe(2));
+
+    await act(async () => result.current.documents.remove('a'));
+
+    expect(categoryReads()).toBe(3);
   });
 });

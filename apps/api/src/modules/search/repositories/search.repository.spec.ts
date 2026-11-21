@@ -18,7 +18,7 @@ type QuerySpyType = jest.SpyInstance<Promise<QueryResult>, [string, unknown[]?]>
  */
 const result = (rows: unknown[], rowCount: number | null = rows.length): QueryResult => ({ rows, rowCount }) as unknown as QueryResult;
 
-const QUERY: IVectorSearchQuery = { workspaceId: 'workspace-1', modelId: 3, dims: 3, vector: [0.1, 0.2, 0.3], limit: 20 };
+const QUERY: IVectorSearchQuery = { workspaceId: 'workspace-1', modelId: 3, dims: 3, vector: [0.1, 0.2, 0.3], categories: [], limit: 20 };
 
 describe('SearchRepository (unit)', () => {
   let moduleFixture: TestingModule;
@@ -48,37 +48,41 @@ describe('SearchRepository (unit)', () => {
     expect(repository).toBeDefined();
   });
 
-  it('reads the categories of the ready manuals of the workspace', async () => {
-    const categories = [{ category: 'oven', documents: 2, languages: ['en'] }];
+  it.each([
+    ['every category', []],
+    ['the other categories of the manuals that have the selected ones', ['kitchen', 'oven']]
+  ])('reads %s of the workspace in any processing state', async (_case, selected) => {
+    const categories = [{ category: 'oven', documents: 2, languages: ['en'], selected: false }];
     const querySpy = (jest.spyOn(databaseService, 'query') as unknown as QuerySpyType).mockResolvedValue({
       rows: categories
     } as unknown as QueryResult);
 
-    await expect(repository.findCategories('workspace-1')).resolves.toBe(categories);
-    expect(querySpy).toHaveBeenCalledWith(expect.stringContaining('d.workspace_id = $1'), ['workspace-1', DocumentStatusEnum.READY]);
+    await expect(repository.findCategories('workspace-1', selected)).resolves.toBe(categories);
+    expect(querySpy).toHaveBeenCalledWith(expect.stringContaining('d.workspace_id = $1'), ['workspace-1', selected]);
+    expect(String(querySpy.mock.calls[0]?.[0])).not.toContain('d.status');
   });
 
   it.each([
-    ['all categories', undefined, null],
-    ['one category', 'oven', 'oven']
-  ])('reads the languages of %s of the workspace', async (_case, category, parameter) => {
+    ['all categories', []],
+    ['the manuals that have all the categories', ['kitchen', 'oven']]
+  ])('reads the languages of %s of the workspace', async (_case, categories) => {
     const querySpy = jest
       .spyOn(databaseService, 'query')
       .mockResolvedValue({ rows: [{ language: 'en', chunks: 9 }] } as unknown as QueryResult);
 
-    await expect(repository.findLanguages('workspace-1', category)).resolves.toEqual([{ language: 'en', chunks: 9 }]);
-    expect(querySpy).toHaveBeenCalledWith(expect.any(String), ['workspace-1', DocumentStatusEnum.READY, parameter]);
+    await expect(repository.findLanguages('workspace-1', categories)).resolves.toEqual([{ language: 'en', chunks: 9 }]);
+    expect(querySpy).toHaveBeenCalledWith(expect.any(String), ['workspace-1', DocumentStatusEnum.READY, categories]);
   });
 
   describe('findNearest', () => {
     it('sets the iterative scan and ef_search for the transaction only, then searches the workspace', async () => {
-      await repository.findNearest({ ...QUERY, category: 'oven' });
+      await repository.findNearest({ ...QUERY, categories: ['oven'] });
 
       expect(clientQuerySpy.mock.calls[0]).toEqual([
         expect.stringContaining("set_config('hnsw.iterative_scan', $1, true)"),
         ['relaxed_order', '20']
       ]);
-      expect(clientQuerySpy.mock.calls[1]?.[1]).toEqual(['[0.1,0.2,0.3]', 'workspace-1', DocumentStatusEnum.READY, 'oven', 20]);
+      expect(clientQuerySpy.mock.calls[1]?.[1]).toEqual(['[0.1,0.2,0.3]', 'workspace-1', DocumentStatusEnum.READY, ['oven'], 20]);
     });
 
     it('casts to the dimensions of the model, the expression of its partial HNSW index', async () => {
@@ -93,7 +97,8 @@ describe('SearchRepository (unit)', () => {
     it('searches every category without one', async () => {
       await repository.findNearest(QUERY);
 
-      expect(clientQuerySpy.mock.calls[1]?.[1]?.[3]).toBeNull();
+      expect(clientQuerySpy.mock.calls[1]?.[1]?.[3]).toEqual([]);
+      expect(String(clientQuerySpy.mock.calls[1]?.[0])).toContain('cardinality($4::text[]) = 0');
     });
 
     it('returns the chunks with their score and without the distance', async () => {

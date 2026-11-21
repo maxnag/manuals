@@ -12,11 +12,13 @@ export interface IChatRequest {
   readonly question: string;
 
   /**
-   * Restricts retrieval to one category; when omitted, all documents of the workspace are searched
+   * Restricts retrieval to the manuals that have every one of these categories
+   * (up to DOCUMENT_CATEGORIES_MAX, compared case-insensitively);
+   * when omitted or empty, all manuals of the workspace are searched
    *
-   * @var {string}
+   * @var {string[]}
    */
-  readonly category?: string;
+  readonly categories?: readonly string[];
 }
 
 /**
@@ -52,11 +54,18 @@ export interface ISource {
   readonly section: string | null;
 
   /**
-   * Free-form category of the manual, e.g. "oven" or "dishwasher"
+   * Categories of the manual, e.g. ["oven", "kitchen"], in the order the user gave them
    *
-   * @var {string}
+   * @var {string[]}
    */
-  readonly category: string;
+  readonly categories: readonly string[];
+
+  /**
+   * Kind of product the manual is for, e.g. "oven"; null when it was not recognized
+   *
+   * @var {string | null}
+   */
+  readonly appliance: string | null;
 
   /**
    * ISO 639-1 language code of the fragment
@@ -109,13 +118,6 @@ export interface IChatResponse {
    * @var {string | null}
    */
   readonly answer_language: string | null;
-
-  /**
-   * Category the answer is about; null when not determined
-   *
-   * @var {string | null}
-   */
-  readonly category: string | null;
 
   /**
    * Fragments cited in the answer

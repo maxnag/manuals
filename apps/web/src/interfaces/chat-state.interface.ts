@@ -19,11 +19,11 @@ export interface IExchange {
   readonly question: string;
 
   /**
-   * Category the question was restricted to; undefined for all manuals
+   * Categories the question was restricted to: the manuals that have all of them; undefined or empty for all manuals
    *
-   * @var {string | undefined}
+   * @var {string[] | undefined}
    */
-  readonly category: string | undefined;
+  readonly categories: readonly string[] | undefined;
 
   /**
    * Answer; absent while it is being generated or when the request failed
@@ -45,7 +45,7 @@ export interface IExchange {
  */
 export interface IChatState {
   /**
-   * Categories with at least one ready manual; undefined until the first response
+   * Every category of the manuals; none means there is no manual to ask about. Undefined until the first response
    *
    * @var {ICategory[] | undefined}
    */

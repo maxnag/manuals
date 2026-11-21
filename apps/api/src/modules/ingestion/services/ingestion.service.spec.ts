@@ -16,6 +16,7 @@ import { ModelRepository } from '../../providers/repositories/model.repository';
 import { WorkspaceProvidersService } from '../../providers/services/workspace-providers.service';
 import { IDocumentReplacement, IDocumentState } from '../interfaces/document-storage.interface';
 import { DocumentRepository } from '../repositories/document.repository';
+import { ApplianceClassifierService } from './appliance-classifier.service';
 import { IngestionService } from './ingestion.service';
 import { MarkdownParserService } from './markdown-parser.service';
 import { PDFParserService } from './p-d-f-parser.service';
@@ -42,6 +43,7 @@ describe('IngestionService (unit)', () => {
   let embeddingProvider: IEmbeddingProvider;
   let embedSpy: jest.SpiedFunction<IEmbeddingProvider['embedDocuments']>;
   let replaceSpy: jest.SpiedFunction<DocumentRepository['replace']>;
+  let classifySpy: jest.SpiedFunction<ApplianceClassifierService['classify']>;
 
   const ingest = (overrides: Partial<Parameters<IngestionService['ingest']>[0]> = {}) =>
     ingestionService.ingest({ sourceFile: path.basename(OVEN), content: readFileSync(OVEN), workspaceId: WORKSPACE_ID, ...overrides });
@@ -60,6 +62,7 @@ describe('IngestionService (unit)', () => {
       id: 'document-id',
       file_hash: sha256(readFileSync(OVEN)),
       status: DocumentStatusEnum.READY,
+      appliance: 'oven',
       chunk_count: hashes.length,
       embedded_count: hashes.length,
       content_hashes: hashes,
@@ -88,12 +91,17 @@ describe('IngestionService (unit)', () => {
     jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
     jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
 
+    const applianceClassifierService = createMock<ApplianceClassifierService>();
+
+    classifySpy = jest.spyOn(applianceClassifierService, 'classify').mockResolvedValue('oven');
+
     moduleFixture = await Test.createTestingModule({
       providers: [
         IngestionService,
         MarkdownParserService,
         { provide: PDFParserService, useValue: createMock<PDFParserService>() },
         { provide: LanguageDetectorService, useValue: languageDetectorService },
+        { provide: ApplianceClassifierService, useValue: applianceClassifierService },
         { provide: DocumentRepository, useValue: documentRepository },
         { provide: ModelRepository, useValue: modelRepository },
         {
@@ -178,11 +186,68 @@ describe('IngestionService (unit)', () => {
       await expect(ingest()).resolves.toMatchObject({ outcome: IngestOutcomeEnum.INGESTED });
     });
 
-    it('re-ingests the same file when the request chunks it differently, e.g. another category or language filter', async () => {
+    it('re-ingests the same file when the request changes the embedded text, e.g. another title', async () => {
       await storeOven();
 
-      await expect(ingest({ category: 'kitchen' })).resolves.toMatchObject({ outcome: IngestOutcomeEnum.INGESTED, embedded: OVEN_CHUNKS });
-      expect(lastReplacement().category).toBe('kitchen');
+      await expect(ingest({ title: 'Духовка' })).resolves.toMatchObject({
+        outcome: IngestOutcomeEnum.INGESTED,
+        embedded: OVEN_CHUNKS
+      });
+    });
+
+    it('takes new categories of an unchanged file without embedding anything: categories never reach the embedded text', async () => {
+      await storeOven();
+
+      const categoriesSpy = jest.spyOn(documentRepository, 'replaceCategories');
+
+      await expect(ingest({ categories: ['kitchen', 'oven'] })).resolves.toMatchObject({
+        outcome: IngestOutcomeEnum.UNCHANGED,
+        embedded: 0
+      });
+      expect(categoriesSpy).toHaveBeenCalledWith(WORKSPACE_ID, 'document-id', ['kitchen', 'oven']);
+      expect(embedSpy).not.toHaveBeenCalled();
+    });
+
+    it('stores the kind of product named now for an unchanged file, so the next indexing asks no model', async () => {
+      await storeOven({ appliance: null });
+
+      const applianceSpy = jest.spyOn(documentRepository, 'updateAppliance');
+
+      await expect(ingest()).resolves.toMatchObject({ outcome: IngestOutcomeEnum.UNCHANGED });
+      expect(applianceSpy).toHaveBeenCalledWith(WORKSPACE_ID, 'document-id', 'oven');
+    });
+
+    it('leaves the stored kind of product alone when it is the same', async () => {
+      await storeOven();
+
+      const applianceSpy = jest.spyOn(documentRepository, 'updateAppliance');
+
+      await ingest();
+
+      expect(applianceSpy).not.toHaveBeenCalled();
+    });
+
+    it('reuses the kind of product named for the same file, so indexing it again calls no model', async () => {
+      await storeOven({ embedded_count: 0 });
+      classifySpy.mockClear();
+
+      await expect(ingest()).resolves.toMatchObject({ outcome: IngestOutcomeEnum.INGESTED });
+      expect(classifySpy).not.toHaveBeenCalled();
+      expect(lastReplacement().appliance).toBe('oven');
+    });
+
+    it.each([
+      ['a new version of the file', { file_hash: 'older-file' }],
+      ['a file whose kind was not named before', { appliance: null }]
+    ])('names the kind of product again for %s', async (_case, state) => {
+      await storeOven({ ...state, embedded_count: 0 });
+      classifySpy.mockClear().mockResolvedValue('stove');
+
+      await ingest();
+
+      expect(classifySpy).toHaveBeenCalledTimes(1);
+      expect(lastReplacement().appliance).toBe('stove');
+      expect(embedSpy.mock.calls[0]?.[0].every(input => input.startsWith('Document: Духовой шкаф Fictio KO-60 (stove)\n'))).toBe(true);
     });
 
     it('re-embeds everything with force, ignoring the stored state and the cache', async () => {
@@ -208,7 +273,8 @@ describe('IngestionService (unit)', () => {
         workspaceId: WORKSPACE_ID,
         sourceFile: 'oven-fictio-ko60.md',
         title: 'Духовой шкаф Fictio KO-60',
-        category: 'oven',
+        categories: ['oven', 'kitchen'],
+        appliance: 'oven',
         languages: ['ru'],
         fileHash: sha256(readFileSync(OVEN)),
         pageCount: null,
@@ -216,6 +282,31 @@ describe('IngestionService (unit)', () => {
       });
       expect(replacement.chunks.map(chunk => chunk.contentHash)).toEqual(inputs.map(input => sha256(input)));
       expect(replacement.chunks.find(chunk => chunk.section === '6. Коды ошибок')?.type).toBe(ChunkTypeEnum.TABLE);
+    });
+
+    it('names the kind of product from the title and the text with the chat chain of the workspace, and puts it in the header instead of the categories', async () => {
+      await ingest({ categories: ['kitchen', 'всякое'] });
+
+      const [title, text, chat] = classifySpy.mock.calls[0] ?? [];
+
+      expect(title).toBe('Духовой шкаф Fictio KO-60');
+      expect(text).toContain('Коды ошибок');
+      expect(chat).toBeDefined();
+      expect(
+        (embedSpy.mock.calls[0]?.[0] ?? []).every(input => input.startsWith('Document: Духовой шкаф Fictio KO-60 (oven)\nSection: '))
+      ).toBe(true);
+      expect(lastReplacement()).toMatchObject({ categories: ['kitchen', 'всякое'], appliance: 'oven' });
+    });
+
+    it('embeds without a kind of product when none is named', async () => {
+      classifySpy.mockResolvedValue(null);
+
+      await ingest();
+
+      expect((embedSpy.mock.calls[0]?.[0] ?? []).every(input => input.startsWith('Document: Духовой шкаф Fictio KO-60\nSection: '))).toBe(
+        true
+      );
+      expect(lastReplacement().appliance).toBeNull();
     });
 
     it('reuses stored embeddings of unchanged chunks and embeds only the rest', async () => {
@@ -244,19 +335,43 @@ describe('IngestionService (unit)', () => {
       expect(report.drafts?.find(draft => draft.section === '6. Коды ошибок')?.content.startsWith('6. Коды ошибок')).toBe(true);
     });
 
-    it('lets the request override the category of the frontmatter', async () => {
-      await ingest({ category: 'stove', title: 'Kitchen stove' });
+    it('lets the request override the categories of the frontmatter', async () => {
+      await ingest({ categories: ['stove'], title: 'Kitchen stove' });
 
-      expect(lastReplacement()).toMatchObject({ category: 'stove', title: 'Kitchen stove' });
+      expect(lastReplacement()).toMatchObject({ categories: ['stove'], title: 'Kitchen stove' });
+    });
+
+    it('trims the categories of the request', async () => {
+      await ingest({ categories: [' stove ', 'kitchen '] });
+
+      expect(lastReplacement()).toMatchObject({ categories: ['stove', 'kitchen'] });
+    });
+
+    it('takes the categories of the frontmatter when the request gives an empty list', async () => {
+      await ingest({ categories: [] });
+
+      expect(lastReplacement()).toMatchObject({ categories: ['oven', 'kitchen'] });
     });
   });
 
   describe('failures', () => {
     it.each([
       ['an unsupported file type', path.join(REPOSITORY_ROOT, 'package.json'), /unsupported file type/],
-      ['a file without a category', path.join(REPOSITORY_ROOT, 'fixtures/README.md'), /category is unknown/]
+      ['a file without categories', path.join(REPOSITORY_ROOT, 'fixtures/README.md'), /categories are unknown/]
     ])('reports %s as FAILED instead of throwing', async (_case, filePath, note) => {
       const report = await ingest({ sourceFile: path.basename(filePath), content: readFileSync(filePath) });
+
+      expect(report.outcome).toBe(IngestOutcomeEnum.FAILED);
+      expect(report.note).toMatch(note);
+      expect(replaceSpy).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['six categories', ['a', 'b', 'c', 'd', 'e', 'f'], /^categories are invalid: Too big: expected array to have <=5 items$/],
+      ['a category with the separator', ['oven', 'kitchen, oven'], /^categories are invalid: category 2: must not contain ","$/],
+      ['an empty category', ['oven', ' '], /^categories are invalid: category 2: Too small/]
+    ])('reports %s of the request as FAILED without storing anything', async (_case, categories, note) => {
+      const report = await ingest({ categories });
 
       expect(report.outcome).toBe(IngestOutcomeEnum.FAILED);
       expect(report.note).toMatch(note);

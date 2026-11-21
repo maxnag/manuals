@@ -12,7 +12,7 @@ import {
 } from '@nestjs/common';
 import { Queue } from 'bullmq';
 
-import { DocumentStatusEnum, IDocument, IDocumentUpload } from '@manuals/shared';
+import { DocumentStatusEnum, IDocument, IDocumentUpdate, IDocumentUpload } from '@manuals/shared';
 
 import {
   DOCUMENT_FILE_CACHE_CONTROL,
@@ -70,7 +70,7 @@ export class DocumentsService {
    * @param {IDocumentUpload} upload
    * @param {string} requestId Id of the upload request; the processing logs it
    *
-   * @throws {BadRequestException} If there is no file or it is not a PDF
+   * @throws {BadRequestException} If there is no file, or it is not a PDF
    * @throws {ConflictException} If the workspace has no API key and may not use the providers of the server: refused
    * before anything is stored, rather than queued to fail; or if no free name is found for the file
    * @throws {ServiceUnavailableException} If the file cannot be stored or queued
@@ -106,7 +106,7 @@ export class DocumentsService {
       workspaceId,
       sourceFile: uploadFileName(file.originalname),
       title: upload.title ?? null,
-      category: upload.category,
+      categories: upload.categories,
       fileHash
     });
 
@@ -138,7 +138,7 @@ export class DocumentsService {
 
   /**
    * The stored file of a document of the workspace, whole or one byte range of it, in any processing state: a document
-   * being reindexed stays readable. The entity tag is the file hash, so a new version under the same id is a new tag
+   * being reindex stays readable. The entity tag is the file hash, so a new version under the same id is a new tag
    *
    * @param {string} workspaceId
    * @param {string} documentId
@@ -222,6 +222,36 @@ export class DocumentsService {
    */
   findAll(workspaceId: string): Promise<IDocument[]> {
     return this.documentRepository.findAll(workspaceId);
+  }
+
+  /**
+   * Changes the categories of a document without indexing it again: they never reach the embedded text. A document
+   * being processed is refused, as for a delete: the running job would overwrite the change with the categories it
+   * read when it started; a queued one takes the new categories, its job reads them when it starts
+   *
+   * @param {string} workspaceId
+   * @param {string} documentId
+   * @param {IDocumentUpdate} update
+   *
+   * @throws {NotFoundException} If the workspace has no such document
+   * @throws {ConflictException} If the document is being processed
+   *
+   * @returns {Promise<IDocument>} The document with its new categories
+   */
+  async update(workspaceId: string, documentId: string, update: IDocumentUpdate): Promise<IDocument> {
+    const status = await this.documentRepository.updateCategories(workspaceId, documentId, update.categories);
+
+    if (status === null) {
+      throw new NotFoundException('Document not found');
+    }
+
+    if (status === DocumentStatusEnum.PROCESSING) {
+      throw new ConflictException('The document is being processed, change its categories when processing ends');
+    }
+
+    this.logger.log({ message: 'Document categories changed', document_id: documentId, categories: update.categories.length });
+
+    return this.findOne(workspaceId, documentId);
   }
 
   /**

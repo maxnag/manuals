@@ -49,8 +49,24 @@ export class MarkdownParserService {
     const data = (parseYAML(yaml) ?? {}) as Record<string, unknown>;
 
     return {
-      category: typeof data.category === 'string' ? data.category : undefined,
+      categories: this.readCategories(data.categories),
       title: typeof data.title === 'string' ? data.title : undefined
     };
+  }
+
+  /**
+   * Categories of the frontmatter: a YAML list, or one name as a string. A list with anything but strings is not
+   * taken, so the file is refused for having no categories rather than indexed with a part of them
+   *
+   * @param {unknown} value
+   *
+   * @returns {string[] | undefined}
+   */
+  private readCategories(value: unknown): string[] | undefined {
+    if (typeof value === 'string') {
+      return [value];
+    }
+
+    return Array.isArray(value) && value.every(item => typeof item === 'string') ? value : undefined;
   }
 }

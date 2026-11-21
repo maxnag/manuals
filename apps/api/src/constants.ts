@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { DocumentFormatEnum } from '@manuals/shared';
+import { DOCUMENT_CATEGORY_SEPARATOR, DocumentFormatEnum } from '@manuals/shared';
 
 /**
  * Version of the application: one version for the whole repository, raised by `pnpm release`; the deploy tag is "v" + it.
@@ -337,6 +337,28 @@ export const QUERY_TRANSLATION_TIMEOUT_MS = 30_000;
  * Translations kept in memory; the same questions repeat (eval runs, popular questions)
  */
 export const QUERY_TRANSLATION_CACHE_SIZE = 500;
+
+/**
+ * A category name: anything but DOCUMENT_CATEGORY_SEPARATOR, which splits a list of them typed in one line
+ */
+export const CATEGORY_NAME_PATTERN = new RegExp(`^[^${DOCUMENT_CATEGORY_SEPARATOR}]*$`, 'u');
+
+/**
+ * Characters of the beginning of a manual, after its title, given to the model that names the kind of product:
+ * a cover and a table of contents tells it, and a longer text would only cost tokens
+ */
+export const APPLIANCE_TEXT_CHARS = 3000;
+
+/**
+ * Output limit of the call that names the kind of product: the answer is a few words, but a reasoning model spends
+ * tokens before it, and with 20 tokens gpt-5-nano returned nothing at all
+ */
+export const APPLIANCE_MAX_TOKENS = 400;
+
+/**
+ * Timeout of the call that names the kind of product; the manual is indexed without it rather than held up
+ */
+export const APPLIANCE_TIMEOUT_MS = 30_000;
 
 /**
  * Output limit of an answer: a few steps with citations for each of up to TOP_K fragments

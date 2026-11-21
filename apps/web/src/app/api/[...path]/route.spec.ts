@@ -6,7 +6,7 @@ import { NextRequest } from 'next/server';
 import { LOG_REQUEST_ID_KEY } from '@manuals/shared';
 
 import { logger } from '../../../server/logger';
-import { DELETE, GET, POST, PUT } from './route';
+import { DELETE, GET, PATCH, POST, PUT } from './route';
 
 jest.mock('../../../server/logger', () => ({ logger: { info: () => undefined, warn: () => undefined } }));
 
@@ -191,6 +191,27 @@ describe('BFF /api/[...path] (unit)', () => {
       expect(url).toBe(`${API}/settings/providers/openai`);
       expect(init.method).toBe('PUT');
       expect(new TextDecoder().decode(init.body as ArrayBuffer)).toBe('{"chat_model_id":3}');
+    });
+
+    it('forwards the body of a PATCH: new categories of a manual reach the API', async () => {
+      const fetchSpy = fakeAPI(() => Response.json({ id: '1', categories: ['oven'] }));
+
+      const response = await PATCH(
+        browserRequest('/api/documents/1', {
+          method: 'PATCH',
+          cookie: 'manuals_session=token',
+          headers: { 'content-type': 'application/json' },
+          body: '{"categories":["oven"]}'
+        }),
+        context('documents', '1')
+      );
+
+      const [[url, init]] = apiCalls(fetchSpy) as [[string, RequestInit]];
+
+      expect(url).toBe(`${API}/documents/1`);
+      expect(init.method).toBe('PATCH');
+      expect(new TextDecoder().decode(init.body as ArrayBuffer)).toBe('{"categories":["oven"]}');
+      expect(response.status).toBe(200);
     });
 
     it('sends no body with a DELETE and passes 204 through', async () => {

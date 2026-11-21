@@ -37,7 +37,7 @@ export class QueryAnalyzerService {
   ) {}
 
   /**
-   * Analyses a question. On a short question the detector's near tie is broken in favour of a document language, and the
+   * Analyzes a question. On a short question the detector's near tie is broken in favor of a document language, and the
    * language the translating model names wins over the detector's guess. A full sentence is never tie-broken towards the
    * documents: a Russian question to a Ukrainian manual scores ru 0.839 / uk 0.829 and would be answered in Ukrainian;
    * only the alphabets break its near tie of Russian, Ukrainian and Belarusian
@@ -49,7 +49,7 @@ export class QueryAnalyzerService {
   async analyze(request: IQueryAnalysisRequest): Promise<IAnalyzedQuery> {
     const question = request.question.trim();
     const documentLanguages = pickDocumentLanguages(
-      await this.searchRepository.findLanguages(request.workspaceId, request.category),
+      await this.searchRepository.findLanguages(request.workspaceId, request.categories ?? []),
       LANGUAGE_WORKSPACE_MIN_LEADER_SHARE
     );
     const ranking = this.languageDetectorService.rank(question);

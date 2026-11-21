@@ -11,7 +11,7 @@ import { useChat } from '../hooks/use-chat';
 import { useProviderSettings } from '../hooks/use-provider-settings';
 
 /**
- * Chat: a question about the account's manuals, optionally restricted to one category. Questions go one at a time;
+ * Chat: a question about the account's manuals, optionally restricted to categories. Questions go one at a time;
  * the newest answer is on top. The history and the calls live in useChat, the question form in ChatForm. Back from a
  * cited manual, the page returns to where it was left, once the stored history is on screen
  *
@@ -50,7 +50,7 @@ const ChatPage = (): ReactNode => {
       <div className="space-y-2 py-12 text-center">
         {keyRequired && <KeyRequiredBanner action="upload manuals and ask questions" />}
         <h1 className="text-xl font-semibold">Ask your manuals</h1>
-        <p className="text-sm text-zinc-500">There is nothing to ask about yet: no manual is ready.</p>
+        <p className="text-sm text-zinc-500">There is nothing to ask about yet: upload a manual first.</p>
         <Link
           href="/documents"
           className="inline-block rounded bg-zinc-900 px-4 py-1.5 text-sm text-white dark:bg-zinc-100 dark:text-zinc-900">
@@ -72,7 +72,6 @@ const ChatPage = (): ReactNode => {
       {keyRequired && <KeyRequiredBanner action="ask questions" />}
 
       <ChatForm
-        categories={categories}
         asking={asking}
         blocked={keyRequired}
         canClear={exchanges.length > 0}
@@ -85,7 +84,7 @@ const ChatPage = (): ReactNode => {
           <ChatExchange
             key={exchange.id}
             question={exchange.question}
-            category={exchange.category}
+            categories={exchange.categories}
             response={exchange.response}
             error={exchange.error}
           />

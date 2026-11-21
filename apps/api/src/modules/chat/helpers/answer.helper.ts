@@ -73,7 +73,7 @@ export const buildAnswerMessage = (question: string, language: string | null, ch
   const context = chunks
     .map((chunk, index) => {
       const page = chunk.pageFrom === null ? '' : ` page="${chunk.pageFrom}"`;
-      const attributes = `id="${index + 1}" document="${escape(chunk.sourceFile)}" category="${escape(chunk.category)}" section="${escape(chunk.section ?? '')}"${page} lang="${chunk.language ?? ''}"`;
+      const attributes = `id="${index + 1}" document="${escape(chunk.sourceFile)}" appliance="${escape(chunk.appliance ?? '')}" categories="${escape(chunk.categories.join(', '))}" section="${escape(chunk.section ?? '')}"${page} lang="${chunk.language ?? ''}"`;
 
       return `<chunk ${attributes}>\n${escape(chunk.content)}\n</chunk>`;
     })
@@ -163,7 +163,8 @@ export const toSource = (chunk: IRankedChunk): ISource => ({
   source_file: chunk.sourceFile,
   page: chunk.pageFrom,
   section: chunk.section,
-  category: chunk.category,
+  categories: chunk.categories,
+  appliance: chunk.appliance,
   language: chunk.language,
   score: chunk.score
 });

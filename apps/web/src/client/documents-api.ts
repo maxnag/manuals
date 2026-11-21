@@ -1,4 +1,4 @@
-import type { IDocument, IDocumentUpload } from '@manuals/shared';
+import type { IDocument, IDocumentUpdate, IDocumentUpload } from '@manuals/shared';
 
 import { request } from './request';
 
@@ -36,7 +36,10 @@ export const uploadDocument = async (file: File, fields: IDocumentUpload): Promi
   const formData = new FormData();
 
   formData.append('file', file);
-  formData.append('category', fields.category);
+
+  for (const category of fields.categories) {
+    formData.append('categories', category);
+  }
 
   if (fields.title) {
     formData.append('title', fields.title);
@@ -48,6 +51,19 @@ export const uploadDocument = async (file: File, fields: IDocumentUpload): Promi
 
   return request<IDocument>('documents', { method: 'POST', body: formData });
 };
+
+/**
+ * Changes the categories of a manual; it is not indexed again
+ *
+ * @param {string} id
+ * @param {IDocumentUpdate} update
+ *
+ * @throws {RequestError} If the API refuses, e.g. while the manual is processing
+ *
+ * @returns {Promise<IDocument>} The manual with its new categories
+ */
+export const updateDocument = async (id: string, update: IDocumentUpdate): Promise<IDocument> =>
+  request<IDocument>(`documents/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(update) });
 
 /**
  * Deletes a manual with its chunks and file

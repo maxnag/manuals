@@ -2,19 +2,21 @@ import { type DragEvent, type SubmitEvent, useState } from 'react';
 
 import type { IDocument } from '@manuals/shared';
 
+import { categoriesToSend } from '../client/category-rank';
 import { uploadDocument } from '../client/documents-api';
 import { validateUploadFile } from '../client/upload-validation';
 import type { IUploadFormState, UploadFieldType } from '../interfaces/upload-form.interface';
+import { useCategories } from './use-categories';
 
 /**
  * Text of every field of a fresh form
  */
-const EMPTY_VALUES: Readonly<Record<UploadFieldType, string>> = { category: '', title: '', languages: '' };
+const EMPTY_VALUES: Readonly<Record<UploadFieldType, string>> = { title: '', languages: '' };
 
 /**
  * State of the PDF upload form: the form is locked while a file is being sent or a manual is still processing, so
  * manuals go one at a time, and while the workspace needs an API key it has not stored; it keeps its fields after
- * sending, and the page resets it by recreating it
+ * sending, and the page resets it by recreating it. Every category of the workspace is read to recognize a typed name
  *
  * @param {IDocument | undefined} processing A manual that is still queued or processing
  * @param {(document: IDocument) => void} onUploaded Called with the accepted document
@@ -29,6 +31,9 @@ export const useUploadForm = (
 ): IUploadFormState => {
   const [file, setFile] = useState<File | null>(null);
   const [values, setValues] = useState(EMPTY_VALUES);
+  const [categories, setCategories] = useState<readonly string[]>([]);
+  const [categoryQuery, setCategoryQuery] = useState('');
+  const { categories: known } = useCategories();
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -72,12 +77,26 @@ export const useUploadForm = (
       return;
     }
 
+    const toSend = categoriesToSend(categories, categoryQuery, known ?? []);
+
+    if (typeof toSend === 'string') {
+      setError(toSend);
+
+      return;
+    }
+
+    setCategories(toSend);
+    setCategoryQuery('');
     setBusy(true);
     setError(null);
 
     try {
       onUploaded(
-        await uploadDocument(file, { category: values.category.trim(), title: values.title.trim(), languages: values.languages.trim() })
+        await uploadDocument(file, {
+          categories: toSend,
+          title: values.title.trim(),
+          languages: values.languages.trim()
+        })
       );
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Upload failed');
@@ -86,5 +105,20 @@ export const useUploadForm = (
     }
   };
 
-  return { file, values, dragging, busy, locked, error, dropZone, pickFile, change, submit };
+  return {
+    file,
+    values,
+    categories,
+    categoryQuery,
+    dragging,
+    busy,
+    locked,
+    error,
+    dropZone,
+    pickFile,
+    change,
+    setCategories,
+    setCategoryQuery,
+    submit
+  };
 };

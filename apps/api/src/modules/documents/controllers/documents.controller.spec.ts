@@ -17,7 +17,8 @@ const DOCUMENT: IDocument = {
   id: DOCUMENT_ID,
   source_file: 'oven.pdf',
   title: null,
-  category: 'oven',
+  categories: ['oven'],
+  appliance: null,
   languages: ['en'],
   status: DocumentStatusEnum.READY,
   error: null,
@@ -71,14 +72,16 @@ describe('DocumentsController (unit)', () => {
       const file = createMock<Express.Multer.File>();
       const uploadSpy = jest.spyOn(documentsService, 'upload').mockResolvedValue(DOCUMENT);
 
-      await expect(controller.create(file, { category: 'oven' }, WORKSPACE_ID, REQUEST_ID)).resolves.toBe(DOCUMENT);
-      expect(uploadSpy).toHaveBeenCalledWith(WORKSPACE_ID, file, { category: 'oven' }, REQUEST_ID);
+      await expect(controller.create(file, { categories: ['oven'] }, WORKSPACE_ID, REQUEST_ID)).resolves.toBe(DOCUMENT);
+      expect(uploadSpy).toHaveBeenCalledWith(WORKSPACE_ID, file, { categories: ['oven'] }, REQUEST_ID);
     });
 
     it('lets a refused upload through', async () => {
       jest.spyOn(documentsService, 'upload').mockRejectedValue(new BadRequestException('Not a PDF'));
 
-      await expect(controller.create(undefined, { category: 'oven' }, WORKSPACE_ID, undefined)).rejects.toBeInstanceOf(BadRequestException);
+      await expect(controller.create(undefined, { categories: ['oven'] }, WORKSPACE_ID, undefined)).rejects.toBeInstanceOf(
+        BadRequestException
+      );
     });
   });
 
@@ -164,6 +167,21 @@ describe('DocumentsController (unit)', () => {
         NotFoundException
       );
       expect(statusSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('update', () => {
+    it("changes the categories of a document of the session's workspace, trimmed", async () => {
+      const updateSpy = jest.spyOn(documentsService, 'update').mockResolvedValue(DOCUMENT);
+
+      await expect(controller.update(DOCUMENT_ID, { categories: [' oven ', 'kitchen'] }, WORKSPACE_ID)).resolves.toBe(DOCUMENT);
+      expect(updateSpy).toHaveBeenCalledWith(WORKSPACE_ID, DOCUMENT_ID, { categories: ['oven', 'kitchen'] });
+    });
+
+    it('lets 409 through for a document that is processing', async () => {
+      jest.spyOn(documentsService, 'update').mockRejectedValue(new ConflictException());
+
+      await expect(controller.update(DOCUMENT_ID, { categories: ['oven'] }, WORKSPACE_ID)).rejects.toBeInstanceOf(ConflictException);
     });
   });
 

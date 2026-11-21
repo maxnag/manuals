@@ -17,7 +17,7 @@ import { IngestionConsumer } from './ingestion.consumer';
 const WORKSPACE_ID = '7b1f0c1e-3c55-4c43-9c43-2d5a8f1e9a10';
 const REQUEST_ID = '3f2a9c4e-8d1b-4e6f-a7c5-0b9e2d4f6a81';
 const CONTENT = Buffer.from('%PDF-1.4\n');
-const DOCUMENT = createMock<IDocument>({ id: 'doc-1', source_file: 'oven.pdf', category: 'oven', title: null });
+const DOCUMENT = createMock<IDocument>({ id: 'doc-1', source_file: 'oven.pdf', categories: ['oven'], title: null });
 
 /**
  * Report of an ingestion with the given outcome
@@ -87,10 +87,21 @@ describe('IngestionConsumer (unit)', () => {
           sourceFile: 'oven.pdf',
           content: CONTENT,
           workspaceId: WORKSPACE_ID,
-          category: 'oven',
+          categories: ['oven'],
           languages: ['en']
         })
       );
+    });
+
+    it('marks the document processing before it reads its categories, so a change of categories is either read or refused, never lost', async () => {
+      const statusSpy = jest.spyOn(documentRepository, 'updateStatus');
+      const findSpy = jest.spyOn(documentRepository, 'findById');
+
+      jest.spyOn(ingestionService, 'ingest').mockResolvedValue(reportOf(IngestOutcomeEnum.INGESTED));
+
+      await consumer.process(jobOf());
+
+      expect(statusSpy.mock.invocationCallOrder[0]).toBeLessThan(findSpy.mock.invocationCallOrder[0] ?? 0);
     });
 
     it('does not mark failed a document whose chunks are all embedded already: the ingestion left it ready — the reindex after a key change', async () => {

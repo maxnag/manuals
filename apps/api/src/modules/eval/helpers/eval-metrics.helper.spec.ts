@@ -22,7 +22,8 @@ const source = (overrides: Partial<ISource> = {}): ISource => ({
   source_file: 'oven.md',
   page: null,
   section: '6. Error codes',
-  category: 'oven',
+  categories: ['oven'],
+  appliance: 'oven',
   language: 'en',
   score: 0.7,
   ...overrides
@@ -34,7 +35,6 @@ const source = (overrides: Partial<ISource> = {}): ISource => ({
 const response = (overrides: Partial<IChatResponse> = {}): IChatResponse => ({
   answer: 'E-5 is the sensor [oven.md, 6. Error codes].',
   answer_language: 'en',
-  category: 'oven',
   sources: [source()],
   used_chunks: [],
   provider: 'openai',
@@ -192,8 +192,21 @@ describe('classifyBehavior() (unit)', () => {
     expect(classifyBehavior(response({ answer: 'See [faq.md, Why?].' }))).toBe(EvalBehaviorEnum.ANSWER);
   });
 
-  it('is a multi-manual answer for sources of several categories', () => {
-    expect(classifyBehavior(response({ sources: [source(), source({ category: 'hob' })] }))).toBe(EvalBehaviorEnum.MULTI);
+  it.each([
+    ['sources of several kinds of product', [source(), source({ document_id: 'd2', appliance: 'induction hob' })], EvalBehaviorEnum.MULTI],
+    [
+      'two manuals of one kind, whatever their categories',
+      [source(), source({ document_id: 'd2', categories: ['kitchen'] })],
+      EvalBehaviorEnum.ANSWER
+    ],
+    [
+      'two manuals without a named kind',
+      [source({ appliance: null }), source({ document_id: 'd2', appliance: null })],
+      EvalBehaviorEnum.MULTI
+    ],
+    ['one manual without a named kind', [source({ appliance: null }), source({ appliance: null, page: 3 })], EvalBehaviorEnum.ANSWER]
+  ])('tells a multi-manual answer by %s', (_case, sources, expected) => {
+    expect(classifyBehavior(response({ sources }))).toBe(expected);
   });
 });
 
