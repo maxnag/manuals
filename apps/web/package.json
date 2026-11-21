@@ -2,7 +2,7 @@
   "name": "@manuals/web",
   "version": "0.2.3",
   "private": true,
-  "description": "Next.js UI and backend-for-frontend: anonymous session, manual uploads and chat with citations.",
+  "description": "Next.js UI and backend-for-frontend: accounts, manual uploads and chat with citations.",
   "scripts": {
     "dev": "node scripts/next.mts dev",
     "build": "node scripts/next.mts build",
