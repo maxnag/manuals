@@ -99,6 +99,7 @@ COPY --from=deps --chown=node:node /deploy/web/node_modules ./node_modules
 COPY --from=build --chown=node:node /repo/packages/shared/dist ./node_modules/@manuals/shared/dist
 COPY --from=build --chown=node:node /repo/apps/web/package.json ./
 COPY --from=build --chown=node:node /deploy/web/.next ./.next
+COPY --from=build --chown=node:node /repo/apps/web/public ./public
 USER 1000:1000
 EXPOSE 3002
 CMD ["node", "node_modules/next/dist/bin/next", "start"]

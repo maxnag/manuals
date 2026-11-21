@@ -105,8 +105,9 @@ export const proxy = async (request: NextRequest): Promise<NextResponse> => {
 };
 
 /**
- * Pages only: API calls go through the BFF, static assets need no session
+ * Pages only: API calls go through the BFF, static assets need no session — the icons and the manifest among them:
+ * a browser asks for them before signing in, and the sign-in redirect would give it a page instead of an image
  */
 export const config = {
-  matcher: ['/((?!api/|_next/|favicon.ico).*)']
+  matcher: ['/((?!api/|_next/|icons/|favicon\\.ico|icon\\.svg|apple-icon\\.png|manifest\\.webmanifest).*)']
 };

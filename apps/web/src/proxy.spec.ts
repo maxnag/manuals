@@ -221,5 +221,11 @@ describe('proxy (unit)', () => {
     expect(pattern.test('/api/auth/login')).toBe(false);
     expect(pattern.test('/_next/static/chunk.js')).toBe(false);
     expect(pattern.test('/favicon.ico')).toBe(false);
+    expect(pattern.test('/icon.svg')).toBe(false);
+    expect(pattern.test('/apple-icon.png')).toBe(false);
+    expect(pattern.test('/manifest.webmanifest')).toBe(false);
+    expect(pattern.test('/icons/icon-512.png')).toBe(false);
+    expect(pattern.test('/iconsXsvg')).toBe(true);
+    expect(pattern.test('/favicon-ico')).toBe(true);
   });
 });
