@@ -21,7 +21,7 @@ services:
       retries: 10
 
   redis:
-    image: redis:8.10.3-alpine
+    image: redis:8.12.0-alpine
     # noeviction: BullMQ jobs must never be silently evicted under memory pressure.
     # appendonly: queued jobs survive container restarts.
     command: ['redis-server', '--appendonly', 'yes', '--maxmemory-policy', 'noeviction']
@@ -39,7 +39,7 @@ services:
   # On macOS run Ollama natively — containers have no access to the Metal GPU.
   # Start with: docker compose --profile ollama up -d
   ollama:
-    image: ollama/ollama:0.40.16
+    image: ollama/ollama:0.40.19
     profiles: ['ollama']
     ports:
       - '127.0.0.1:11434:11434'
@@ -50,7 +50,7 @@ services:
   # No healthcheck: the image has no shell; readiness is GET http://localhost:3100/ready.
   # Loki has no authentication in this mode: its port must never be reachable from outside the machine.
   loki:
-    image: grafana/loki:3.7.10
+    image: grafana/loki:3.7.11
     command: ['-config.file=/etc/loki/config.yaml']
     ports:
       - '127.0.0.1:${LOKI_PORT:-3100}:3100'
@@ -60,7 +60,7 @@ services:
 
   # Logs UI at http://localhost:3003. Signs everyone in as admin without a password: fine on 127.0.0.1, never expose it.
   grafana:
-    image: grafana/grafana:13.3.1
+    image: grafana/grafana:13.3.2
     environment:
       GF_AUTH_ANONYMOUS_ENABLED: 'true'
       GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
@@ -78,7 +78,7 @@ services:
   # Catches every email of the API (password reset links): SMTP on 1025, web UI at http://localhost:8025.
   # Nothing is relayed to real mailboxes, so any address can be tried.
   mailpit:
-    image: axllent/mailpit:v1.33.1
+    image: axllent/mailpit:v1.34.1
     ports:
       - '127.0.0.1:${MAILPIT_SMTP_PORT:-1025}:1025'
       - '127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025'
